@@ -6,32 +6,35 @@ CareerFlow is a structured, AI-powered career intelligence platform designed to 
 
 ## Architecture Baseline
 
-The system architecture and specifications are formally frozen, including:
+The system architecture and specifications are formally frozen and structured around four core pillars:
 
-- **7-Module Lifecycle (P00–P07):** A complete end-to-end career management process.
-- **System Invariants (G01–G32):** Architectural and operational constraints.
-- **Multi-Provider AI Abstraction (`ADR-0001`):** Capability-based routing across Gemini, Anthropic Claude, and OpenAI with strict schema validation.
-- **Physical JSON Schemas:** Draft-07 schemas defining the system's data contracts.
+- **Backend & Database:** Supabase (PostgreSQL with Row-Level Security, relational audit ledgers, and partitioned storage).
+- **Workflow Orchestration:** n8n (deterministic execution contracts `EC-01`–`EC-08` and HITL checkpoints).
+- **AI Layer (`ADR-0001`):** Provider-agnostic gateway and capability-based routing across independent AI providers (Gemini, Anthropic Claude, OpenAI) with strict schema validation.
+- **Web UI (`ADR-0002`):** React and TypeScript powered by **FlowForge** (`flowforge-engine`), integrated after core backend foundations are complete.
 
 ## Implementation Status
 
-The codebase has completed **Milestone 1.4 (Sanitized V1 Workflow Orchestration Migration)** and is ready for **Milestone 1.5 (M08 Browser Extension Bridge & Multi-Provider AI Gateway)**.
+The codebase has completed **Milestone 1.5 (Architecture Alignment & Provider-Agnostic AI Gateway)** and is ready for **Milestone 1.6 (Supabase Persistence & RLS Hardening)**. Web UI feature development (`apps/web` via FlowForge) remains intentionally deferred to Phase 2.
 
-| Component                                                         | Status    |
-| ----------------------------------------------------------------- | --------- |
-| Monorepo & Workspace Setup (Milestone 1.1)                        | Completed |
-| Baseline Specs, AI Kernel & Routing Policy (Milestone 1.2A)       | Completed |
-| Contracts Package (`@careerflow/contracts`, Milestone 1.2B)       | Completed |
-| Supabase Schema & Seed (`supabase/`, Milestone 1.3)               | Completed |
-| Workflow Orchestration (`workflows/`, Milestone 1.4)              | Completed |
-| M08 Browser Extension & AI Gateway Runtime (`apps/`, `packages/`) | Next Up   |
+| Component                                                                                  | Status                 |
+| ------------------------------------------------------------------------------------------ | ---------------------- |
+| Monorepo & Workspace Setup (Milestone 1.1)                                                 | Completed              |
+| Baseline Specs, AI Kernel & Routing Policy (Milestone 1.2A)                                | Completed              |
+| Contracts Package (`@careerflow/contracts`, Milestone 1.2B)                                | Completed              |
+| Supabase Schema & Seed (`supabase/`, Milestone 1.3)                                        | Completed              |
+| Workflow Orchestration (`workflows/`, Milestone 1.4)                                       | Completed              |
+| Architecture Alignment (`ADR-0002`) & AI Gateway (`@careerflow/ai-gateway`, Milestone 1.5) | Completed              |
+| Supabase Persistence & RLS Hardening (Milestone 1.6)                                       | Next Up                |
+| Headless E2E Orchestration Validation (Milestone 1.7)                                      | Planned                |
+| Web UI via FlowForge (`apps/web`, Phase 2)                                                 | Deferred (Shell Ready) |
 
 ## Technology Stack
 
-- **Frontend:** React, TypeScript, Vite
-- **Backend & Database:** Supabase (PostgreSQL) / Google Workspace (V1 Operational Store)
+- **Backend & Database:** Supabase (PostgreSQL)
 - **Workflow Orchestration:** n8n
 - **AI Execution:** Provider-Agnostic Gateway (Gemini, Anthropic Claude, OpenAI)
+- **Web UI (Phase 2):** React, TypeScript, Vite, FlowForge UI Infrastructure
 - **Monorepo Management:** pnpm Workspaces
 
 ## Repository Structure
@@ -39,29 +42,29 @@ The codebase has completed **Milestone 1.4 (Sanitized V1 Workflow Orchestration 
 ```text
 careerflow/
 ├── apps/
-│   └── web/
+│   └── web/                # Minimal React + TS shell (FlowForge UI deferred to Phase 2)
 ├── packages/
-│   └── contracts/
+│   ├── contracts/          # Authoritative Zod schemas, entities & AI gateway contracts
+│   └── ai-gateway/         # Provider-agnostic AI router & adapters (Gemini, Claude, OpenAI)
 ├── docs/
-│   ├── 00-architecture/
-│   ├── 01-processes/
-│   ├── 02-contracts/
-│   └── 03-adrs/
+│   ├── 00-architecture/    # Frozen V1 baseline specs
+│   ├── 01-processes/       # State transition & HITL matrices
+│   ├── 02-contracts/       # Contract specifications
+│   └── 03-adrs/            # Architecture Decision Records (ADR-0001, ADR-0002)
 ├── workflows/
-│   ├── master/
-│   └── sub-workflows/
+│   ├── master/             # Sanitized n8n master orchestrators
+│   └── sub-workflows/      # Sanitized n8n execution contracts & webhook endpoints
 ├── ai/
-│   ├── kernels/
-│   └── prompts/
-├── scripts/
-└── supabase/
+│   ├── kernels/            # Provider-neutral instruction kernels
+│   └── prompts/            # Stage prompt templates
+├── scripts/                # Repository maintenance & sanitization utilities
+└── supabase/               # PostgreSQL migrations & idempotent seed data
 ```
 
 ## Development Principles
 
 - Strict separation of client-side and server-side secrets.
 - AI provider independence via capability-based routing (`ADR-0001`).
-- Contract-driven architecture.
-- Human-in-the-loop (HITL) governance.
-- Traceability and provenance.
-- Modular and reusable workflow design.
+- Foundation-first delivery: stabilize backend, orchestration, and AI contracts before FlowForge Web UI integration (`ADR-0002`).
+- Contract-driven architecture (`@careerflow/contracts`).
+- Human-in-the-loop (HITL) governance and unbroken provenance (`G01–G32`).
