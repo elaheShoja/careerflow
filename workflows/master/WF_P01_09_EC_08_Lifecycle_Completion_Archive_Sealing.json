@@ -1,0 +1,994 @@
+{
+  "name": "WF-P01-09 — EC-08 Lifecycle Completion & Archive Sealing",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "4264f24e-d362-4025-b838-46b8c52b7947",
+      "name": "When clicking ‘Test workflow’",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [-416, 320]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 298760573,
+          "mode": "list",
+          "cachedResultName": "RUNTIME_STATE",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=298760573"
+        },
+        "options": {}
+      },
+      "id": "cc9185f6-f55d-4ab8-80c7-c1ebdf834ba8",
+      "name": "Read RUNTIME_STATE",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [0, 0],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1583714413,
+          "mode": "list",
+          "cachedResultName": "CHANGE_LOG",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=1583714413"
+        },
+        "options": {}
+      },
+      "id": "a655ac6f-c5cf-4930-bbbf-9c7745367a45",
+      "name": "Read CHANGE_LOG",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [0, 224],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1483356962,
+          "mode": "list",
+          "cachedResultName": "REPRESENTATIONS",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=1483356962"
+        },
+        "options": {}
+      },
+      "id": "abe82897-a030-457d-8e62-6c4aeda1e3ed",
+      "name": "Read REPRESENTATIONS",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [0, 448],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "numberInputs": 4
+      },
+      "id": "b7350d9d-4eb2-4e29-b5a2-fd03833e6314",
+      "name": "Wait for All Reads",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [304, 224]
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Validate P01 Sealing Preconditions\n * Tenant-scoped validation for Gate D completion, dynamic representation inventory,\n * and physical document artifact registration in DOCUMENTS tab.\n */\nconst context = $('Resolve EC-08 Context').first().json;\nconst currentUserId = String(context.user_id || 'USR-0001').trim();\n\nconst runtimeAll = $('Read RUNTIME_STATE').all().map(i => i.json);\nconst changeLogAll = $('Read CHANGE_LOG').all().map(i => i.json);\nconst reprAll = $('Read REPRESENTATIONS').all().map(i => i.json);\nconst docsAll = $('Read DOCUMENTS Tab').all().map(i => i.json);\n\nconst getVal = (row, field, idx) => {\n  if (row[field] !== undefined && row[field] !== null) return row[field];\n  if (idx !== undefined && row[idx] !== undefined && row[idx] !== null) return row[idx];\n  return '';\n};\n\n// 1. Resolve latest tenant-scoped records\nconst userRuntime = runtimeAll.filter(r => {\n  const u = String(getVal(r, 'USER_ID', 1)).trim();\n  const cId = String(getVal(r, 'CHECKPOINT_ID', 0)).trim();\n  return cId && (!u || u === currentUserId);\n});\n\nconst userChangeLog = changeLogAll.filter(r => {\n  const u = String(getVal(r, 'USER_ID', 1)).trim();\n  const cId = String(getVal(r, 'CHANGE_ID', 0)).trim();\n  return cId && (!u || u === currentUserId);\n});\n\nconst userReprs = reprAll.filter(r => {\n  const u = String(getVal(r, 'USER_ID', 1)).trim();\n  const rId = String(getVal(r, 'REPRESENTATION_ID', 0)).trim();\n  return rId && (!u || u === currentUserId);\n});\n\nconst userDocs = docsAll.filter(r => {\n  const u = String(getVal(r, 'USER_ID', 1)).trim();\n  const dId = String(getVal(r, 'DOCUMENT_ID', 0)).trim();\n  return dId && (!u || u === currentUserId);\n});\n\nconst latestRuntime = userRuntime.length > 0 ? userRuntime[userRuntime.length - 1] : null;\nconst latestChangeLog = userChangeLog.length > 0 ? userChangeLog[userChangeLog.length - 1] : null;\n\nconst errors = [];\n\n// 2. Validate Runtime State preconditions\nif (!latestRuntime) {\n  errors.push(`No valid RUNTIME_STATE record found for user ${currentUserId}.`);\n} else {\n  const wState = String(getVal(latestRuntime, 'WORKFLOW_STATE', 3)).trim();\n  const cState = String(getVal(latestRuntime, 'CONTROL_STATE', 4)).trim();\n  const openGaps = Number(getVal(latestRuntime, 'OPEN_GAPS', 8) || 0);\n  const openConflicts = Number(getVal(latestRuntime, 'OPEN_CONFLICTS', 9) || 0);\n\n  if (wState !== 'GATE_D_PASSED') {\n    errors.push(`Expected WORKFLOW_STATE 'GATE_D_PASSED', found '${wState}'`);\n  }\n  if (cState !== 'READY_FOR_NEXT_PHASE') {\n    errors.push(`Expected CONTROL_STATE 'READY_FOR_NEXT_PHASE', found '${cState}'`);\n  }\n  if (openGaps !== 0) {\n    errors.push(`Expected OPEN_GAPS 0, found ${openGaps}`);\n  }\n  if (openConflicts !== 0) {\n    errors.push(`Expected OPEN_CONFLICTS 0, found ${openConflicts}`);\n  }\n}\n\n// 3. Validate Change Log preconditions\nif (!latestChangeLog) {\n  errors.push(`No valid CHANGE_LOG record found for user ${currentUserId}.`);\n} else {\n  const cType = String(getVal(latestChangeLog, 'CHANGE_TYPE', 3)).trim();\n  const regen = getVal(latestChangeLog, 'REGEN_REQUIRED', 7);\n\n  if (cType !== 'GATE_D_RESOLUTION') {\n    errors.push(`Expected latest CHANGE_TYPE 'GATE_D_RESOLUTION', found '${cType}'`);\n  }\n  if (regen === 1 || regen === '1' || regen === true || String(regen).toUpperCase() === 'TRUE') {\n    errors.push(`Expected CHANGE_LOG REGEN_REQUIRED 0/FALSE, found ${regen}`);\n  }\n}\n\n// 4. Validate dynamic representation inventory\nconst mrReprs = userReprs.filter(r => String(getVal(r, 'RESUME_VERSION', 2)).trim() === 'MR-v1.0');\n\nif (mrReprs.length === 0) {\n  errors.push(`No representations found for resume version 'MR-v1.0'.`);\n}\n\nfor (const repr of mrReprs) {\n  const rId = String(getVal(repr, 'REPRESENTATION_ID', 0)).trim();\n  const elig = String(getVal(repr, 'ELIGIBILITY', 6)).trim().toUpperCase();\n  const stale = String(getVal(repr, 'STALENESS', 8)).trim().toUpperCase();\n  const stmt = String(getVal(repr, 'STATEMENT', 4)).trim();\n  const src = String(getVal(repr, 'SOURCE_PSOT_IDS', 5)).trim();\n\n  if (elig !== 'ELIGIBLE') {\n    errors.push(`Representation ${rId} has ELIGIBILITY '${elig}' (expected 'ELIGIBLE')`);\n  }\n  if (stale !== 'FRESH') {\n    errors.push(`Representation ${rId} has STALENESS '${stale}' (expected 'FRESH')`);\n  }\n  if (!stmt) {\n    errors.push(`Representation ${rId} has empty STATEMENT`);\n  }\n  if (!src) {\n    errors.push(`Representation ${rId} has missing SOURCE_PSOT_IDS`);\n  }\n}\n\n// 5. Validate physical document compilation in DOCUMENTS tab\nconst mrDoc = userDocs.find(d => {\n  const dType = String(getVal(d, 'DOCUMENT_TYPE', 2)).trim().toUpperCase();\n  const dVer = String(getVal(d, 'VERSION', 8)).trim();\n  const dStat = String(getVal(d, 'STATUS', 9)).trim().toUpperCase();\n  return dType === 'MASTER_RESUME' && dVer === 'MR-v1.0' && dStat === 'FROZEN_CANONICAL';\n});\n\nif (!mrDoc) {\n  errors.push(`No frozen MASTER_RESUME document found in DOCUMENTS tab for version 'MR-v1.0'.`);\n}\n\nreturn [{\n  json: {\n    is_valid: errors.length === 0,\n    errors: errors,\n    user_id: currentUserId,\n    latest_runtime: latestRuntime,\n    latest_change_log: latestChangeLog,\n    representations_count: mrReprs.length,\n    document_id: mrDoc ? getVal(mrDoc, 'DOCUMENT_ID', 0) : null\n  }\n}];\n"
+      },
+      "id": "9b236a60-7f44-4bf7-938d-3efd7d8c10df",
+      "name": "Validate P01 Sealing Preconditions",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [560, 224]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ec08-valid-condition",
+              "leftValue": "={{ $json.is_valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "c5928116-edaa-42db-9e60-684d19871a50",
+      "name": "If Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [800, 224]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Prepare Final Sealing Writes\nconst item = $input.first().json;\nconst currentUserId = item.user_id || 'USR-0001';\nconst now = new Date();\nconst pad = (n) => String(n).padStart(2, '0');\nconst tsDate = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;\nconst tsTime = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;\n\nlet execTag = '';\nif (typeof $execution !== 'undefined' && $execution &&$execution.id) {\n  execTag = `E${String($execution.id).replace(/[^a-zA-Z0-9_-]/g, '')}`;\n} else {\n  execTag = Math.random().toString(36).substring(2, 6).toUpperCase();\n}\n\nconst checkpointId = `CHK-EC08-${tsDate}-${tsTime}-${execTag}`;\nconst changeId = 'CHG-' + String(Math.floor(Date.now() / 1000)).slice(-4);\nconst nowIso = now.toISOString();\n\nreturn [{\n  json: {\n    CHANGE_ID: changeId,\n    USER_ID: currentUserId,\n    RECORD_ID: 'REC-P01-FINAL-SEAL',\n    CHANGE_TYPE: 'LIFECYCLE_FINALIZATION',\n    DIRECT_AFFECTED: `${item.representations_count} representations frozen`,\n    INDIRECT_AFFECTED: 'CAREER_PROFILE, SKILLS sealed',\n    STALE_REPRS: '0',\n    REGEN_REQUIRED: 'FALSE',\n    REASON: 'P01 Profile Reconstruction baseline sealed; representations frozen; process completed.',\n    TIMESTAMP: nowIso,\n\n    runtime_state: {\n      CHECKPOINT_ID: checkpointId,\n      USER_ID: currentUserId,\n      LIFECYCLE_STATE: 'COMPLETED',\n      WORKFLOW_STATE: 'P01_LIFECYCLE_COMPLETED',\n      CONTROL_STATE: 'IDLE',\n      ACTIVE_MODULE: 'EC-08',\n      CURRENT_TRIGGER: 'LIFECYCLE_FINALIZATION',\n      CURRENT_SCOPE: `P01_BASELINE_FINAL:REPR:${item.representations_count}`,\n      OPEN_GAPS: '0',\n      OPEN_CONFLICTS: '0',\n      PSOT_VERSION: item.latest_runtime ? (item.latest_runtime.PSOT_VERSION || 'v1.0') : 'v1.0',\n      RESUME_VERSION: item.latest_runtime ? (item.latest_runtime.RESUME_VERSION || 'v1.0') : 'v1.0',\n      RECOVERY_CONF: 'STANDARD',\n      EXCEPTION_ID: '',\n      TIMESTAMP: nowIso\n    }\n  }\n}];"
+      },
+      "id": "4c5f561e-6afe-4967-add0-119968ec9ea0",
+      "name": "Prepare Final Sealing Writes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1056, 112]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1583714413,
+          "mode": "list",
+          "cachedResultName": "CHANGE_LOG",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=1583714413"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "CHANGE_ID": "={{ $json.CHANGE_ID }}",
+            "USER_ID": "={{ $json.USER_ID }}",
+            "RECORD_ID": "={{ $json.RECORD_ID }}",
+            "CHANGE_TYPE": "={{ $json.CHANGE_TYPE }}",
+            "DIRECT_AFFECTED": "={{ $json.DIRECT_AFFECTED }}",
+            "INDIRECT_AFFECTED": "={{ $json.INDIRECT_AFFECTED }}",
+            "STALE_REPRS": "={{ $json.STALE_REPRS }}",
+            "REGEN_REQUIRED": "={{ $json.REGEN_REQUIRED }}",
+            "REASON": "={{ $json.REASON }}",
+            "TIMESTAMP": "={{ $json.TIMESTAMP }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "CHANGE_ID",
+              "displayName": "CHANGE_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "USER_ID",
+              "displayName": "USER_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "RECORD_ID",
+              "displayName": "RECORD_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CHANGE_TYPE",
+              "displayName": "CHANGE_TYPE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "DIRECT_AFFECTED",
+              "displayName": "DIRECT_AFFECTED",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "INDIRECT_AFFECTED",
+              "displayName": "INDIRECT_AFFECTED",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "STALE_REPRS",
+              "displayName": "STALE_REPRS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "REGEN_REQUIRED",
+              "displayName": "REGEN_REQUIRED",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "REASON",
+              "displayName": "REASON",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "TIMESTAMP",
+              "displayName": "TIMESTAMP",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "c66bb028-60bd-417a-bae3-acbb5309d51a",
+      "name": "Append Sealing CHANGE_LOG",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [1312, 112],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Prepare Runtime Checkpoint\nconst item = $('Prepare Final Sealing Writes').first().json;\n\nreturn [{\n  json: item.runtime_state\n}];"
+      },
+      "id": "6d887477-49f9-4bc4-81e0-1194ef4826a0",
+      "name": "Prepare Runtime Checkpoint",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1488, 112]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 298760573,
+          "mode": "list",
+          "cachedResultName": "RUNTIME_STATE",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=298760573"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "CHECKPOINT_ID": "={{ $json.CHECKPOINT_ID }}",
+            "USER_ID": "={{ $json.USER_ID }}",
+            "LIFECYCLE_STATE": "={{ $json.LIFECYCLE_STATE }}",
+            "WORKFLOW_STATE": "={{ $json.WORKFLOW_STATE }}",
+            "CONTROL_STATE": "={{ $json.CONTROL_STATE }}",
+            "ACTIVE_MODULE": "={{ $json.ACTIVE_MODULE }}",
+            "CURRENT_TRIGGER": "={{ $json.CURRENT_TRIGGER }}",
+            "CURRENT_SCOPE": "={{ $json.CURRENT_SCOPE }}",
+            "OPEN_GAPS": "={{ $json.OPEN_GAPS }}",
+            "OPEN_CONFLICTS": "={{ $json.OPEN_CONFLICTS }}",
+            "PSOT_VERSION": "={{ $json.PSOT_VERSION }}",
+            "RESUME_VERSION": "={{ $json.RESUME_VERSION }}",
+            "RECOVERY_CONF": "={{ $json.RECOVERY_CONF }}",
+            "EXCEPTION_ID": "={{ $json.EXCEPTION_ID }}",
+            "TIMESTAMP": "={{ $json.TIMESTAMP }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "CHECKPOINT_ID",
+              "displayName": "CHECKPOINT_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "USER_ID",
+              "displayName": "USER_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "LIFECYCLE_STATE",
+              "displayName": "LIFECYCLE_STATE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "WORKFLOW_STATE",
+              "displayName": "WORKFLOW_STATE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CONTROL_STATE",
+              "displayName": "CONTROL_STATE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "ACTIVE_MODULE",
+              "displayName": "ACTIVE_MODULE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CURRENT_TRIGGER",
+              "displayName": "CURRENT_TRIGGER",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CURRENT_SCOPE",
+              "displayName": "CURRENT_SCOPE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "OPEN_GAPS",
+              "displayName": "OPEN_GAPS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "OPEN_CONFLICTS",
+              "displayName": "OPEN_CONFLICTS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "PSOT_VERSION",
+              "displayName": "PSOT_VERSION",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "RESUME_VERSION",
+              "displayName": "RESUME_VERSION",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "RECOVERY_CONF",
+              "displayName": "RECOVERY_CONF",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "EXCEPTION_ID",
+              "displayName": "EXCEPTION_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "TIMESTAMP",
+              "displayName": "TIMESTAMP",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "5c9f3af1-c445-4845-9023-50154858ea03",
+      "name": "Persist Final Runtime Checkpoint",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [1664, 112],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Prepare Exception Checkpoint\nconst item = $input.first().json;\nconst currentUserId = item.user_id || 'USR-0001';\nconst now = new Date();\nconst pad = (n) => String(n).padStart(2, '0');\nconst tsDate = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;\nconst tsTime = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;\n\nlet execTag = '';\nif (typeof $execution !== 'undefined' && $execution &&$execution.id) {\n  execTag = `E${String($execution.id).replace(/[^a-zA-Z0-9_-]/g, '')}`;\n} else {\n  execTag = Math.random().toString(36).substring(2, 6).toUpperCase();\n}\n\nreturn [{\n  json: {\n    CHECKPOINT_ID: `CHK-EC08-EXCP-${tsDate}-${tsTime}-${execTag}`,\n    USER_ID: currentUserId,\n    LIFECYCLE_STATE: 'REPRESENTATION_DERIVED',\n    WORKFLOW_STATE: 'P01_FINALIZATION_FAILED',\n    CONTROL_STATE: 'HALTED_ON_EXCEPTION',\n    ACTIVE_MODULE: 'EC-08',\n    CURRENT_TRIGGER: 'SEAL_VERIFICATION_FAILED',\n    CURRENT_SCOPE: 'P01_BASELINE_FINAL',\n    OPEN_GAPS: '0',\n    OPEN_CONFLICTS: String(item.errors ? item.errors.length : 1),\n    PSOT_VERSION: 'v1.0',\n    RESUME_VERSION: 'v1.0',\n    RECOVERY_CONF: 'STANDARD',\n    EXCEPTION_ID: 'EXCP-EC08-SEAL-VERIFICATION-FAILED',\n    TIMESTAMP: now.toISOString()\n  }\n}];"
+      },
+      "id": "8c618365-7d8f-4d64-a56b-8e19d219b454",
+      "name": "Prepare Exception Checkpoint",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1056, 368]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 298760573,
+          "mode": "list",
+          "cachedResultName": "RUNTIME_STATE",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=298760573"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "CHECKPOINT_ID",
+              "displayName": "CHECKPOINT_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "USER_ID",
+              "displayName": "USER_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "LIFECYCLE_STATE",
+              "displayName": "LIFECYCLE_STATE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "WORKFLOW_STATE",
+              "displayName": "WORKFLOW_STATE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CONTROL_STATE",
+              "displayName": "CONTROL_STATE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "ACTIVE_MODULE",
+              "displayName": "ACTIVE_MODULE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CURRENT_TRIGGER",
+              "displayName": "CURRENT_TRIGGER",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CURRENT_SCOPE",
+              "displayName": "CURRENT_SCOPE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "OPEN_GAPS",
+              "displayName": "OPEN_GAPS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "OPEN_CONFLICTS",
+              "displayName": "OPEN_CONFLICTS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "PSOT_VERSION",
+              "displayName": "PSOT_VERSION",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "RESUME_VERSION",
+              "displayName": "RESUME_VERSION",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "RECOVERY_CONF",
+              "displayName": "RECOVERY_CONF",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "EXCEPTION_ID",
+              "displayName": "EXCEPTION_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "TIMESTAMP",
+              "displayName": "TIMESTAMP",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "9ac458f2-4104-4c98-8061-153adec9d860",
+      "name": "Persist Exception Checkpoint",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [1312, 368],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [-416, 96],
+      "id": "5c874fbc-da34-4fc5-ac8d-d067f6dff811",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Return EC-08 Handoff\nconst sealing = $('Prepare Final Sealing Writes').first().json;\nconst validation = $('Validate P01 Sealing Preconditions').first().json;\n\nreturn [{\n  json: {\n    status: 'P01_LIFECYCLE_COMPLETED',\n    user_id: sealing.USER_ID,\n    checkpoint_id: sealing.runtime_state.CHECKPOINT_ID,\n    lifecycle_state: 'COMPLETED',\n    workflow_state: 'P01_LIFECYCLE_COMPLETED',\n    control_state: 'IDLE',\n    frozen_representations: validation.representations_count,\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1888, 112],
+      "id": "f3014793-cf76-4879-b021-783a4853fbee",
+      "name": "Return EC_08 Handoff"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Resolve EC-08 Context\nlet inputData = {};\ntry {\n  const items = $input.all();\n  if (items && items.length > 0 && items[0].json) {\n    inputData = items[0].json;\n  }\n} catch (e) {\n  inputData = {};\n}\n\nconst userId = String(inputData.user_id || 'USR-0001').trim();\n\nreturn [{\n  json: {\n    user_id: userId,\n    execution_mode: inputData.status ? 'SUBWORKFLOW' : 'MANUAL_EXECUTION',\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-224, 224],
+      "id": "e2eaa7ac-4fbe-46ce-a5c0-d8cb6855c7e5",
+      "name": "Resolve EC-08 Context"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1854929339,
+          "mode": "list",
+          "cachedResultName": "DOCUMENTS",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=1854929339"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [0, 656],
+      "id": "91ff1380-cbbd-4533-bc92-6e4843294ef0",
+      "name": "Read DOCUMENTS Tab",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "When clicking ‘Test workflow’": {
+      "main": [
+        [
+          {
+            "node": "Resolve EC-08 Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read RUNTIME_STATE": {
+      "main": [
+        [
+          {
+            "node": "Wait for All Reads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read CHANGE_LOG": {
+      "main": [
+        [
+          {
+            "node": "Wait for All Reads",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Read REPRESENTATIONS": {
+      "main": [
+        [
+          {
+            "node": "Wait for All Reads",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Wait for All Reads": {
+      "main": [
+        [
+          {
+            "node": "Validate P01 Sealing Preconditions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate P01 Sealing Preconditions": {
+      "main": [
+        [
+          {
+            "node": "If Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Valid?": {
+      "main": [
+        [
+          {
+            "node": "Prepare Final Sealing Writes",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Exception Checkpoint",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Final Sealing Writes": {
+      "main": [
+        [
+          {
+            "node": "Append Sealing CHANGE_LOG",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append Sealing CHANGE_LOG": {
+      "main": [
+        [
+          {
+            "node": "Prepare Runtime Checkpoint",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Runtime Checkpoint": {
+      "main": [
+        [
+          {
+            "node": "Persist Final Runtime Checkpoint",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Exception Checkpoint": {
+      "main": [
+        [
+          {
+            "node": "Persist Exception Checkpoint",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Resolve EC-08 Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Persist Final Runtime Checkpoint": {
+      "main": [
+        [
+          {
+            "node": "Return EC_08 Handoff",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve EC-08 Context": {
+      "main": [
+        [
+          {
+            "node": "Read CHANGE_LOG",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read RUNTIME_STATE",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read REPRESENTATIONS",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read DOCUMENTS Tab",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read DOCUMENTS Tab": {
+      "main": [
+        [
+          {
+            "node": "Wait for All Reads",
+            "type": "main",
+            "index": 3
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "staticData": null,
+  "pinData": {},
+  "triggerCount": 0,
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}

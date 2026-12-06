@@ -1,0 +1,696 @@
+{
+  "name": "WF-P01-03c — Interview Turn Ingestor",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "p01-interview-turn",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 128],
+      "id": "ce253fde-9741-4c80-91f2-319374980694",
+      "name": "Webhook: Submit Interview Turn",
+      "webhookId": "REPLACE_WITH_N8N_WEBHOOK_ID"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=130139404"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 130139404,
+          "mode": "list",
+          "cachedResultName": "EVIDENCE",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=130139404"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [240, 0],
+      "alwaysOutputData": true,
+      "id": "c89c47aa-4d0d-4f61-be6e-f1fb453bed7b",
+      "name": "Read EVIDENCE Tab",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=1306753211"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1306753211,
+          "mode": "list",
+          "cachedResultName": "GAPS",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=1306753211"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [240, 144],
+      "alwaysOutputData": true,
+      "id": "37c625b5-07f3-476e-8053-d08a6e0baad2",
+      "name": "Read GAPS Tab",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=298760573"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 298760573,
+          "mode": "list",
+          "cachedResultName": "RUNTIME_STATE",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=298760573"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [240, 288],
+      "alwaysOutputData": true,
+      "id": "791e42c6-5a79-4383-81db-df9750abee20",
+      "name": "Read RUNTIME_STATE Tab",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "numberInputs": 3
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [480, 128],
+      "id": "edaac91f-0146-46f0-b949-335b26f1f653",
+      "name": "Merge Input Reads"
+    },
+    {
+      "parameters": {
+        "jsCode": "\n/**\n * Validate & Prepare Evidence, Gap Update & Checkpoint Records\n * Enforces M08 schema, tenant isolation, Option A sequence, and invariant G26.\n */\nconst webhookData = $('Webhook: Submit Interview Turn').first().json;\nconst body = webhookData.body || webhookData;\n\nconst userId = String(body.user_id || 'USR-0001').trim();\nconst gapId = String(body.gap_id || '').trim();\nconst statement = String(body.user_statement || '').trim();\nconst relatedClaimId = String(body.related_claim_id || '').trim();\nconst attribution = String(\n  body.attribution_confirmed || 'INDIVIDUAL_CONTRIBUTION'\n).trim();\n\nif (userId !== 'USR-0001') {\n  throw new Error(\n    `UNAUTHORIZED_USER: User '${userId}' is not provisioned for V1.`\n  );\n}\n\nif (!gapId || !statement) {\n  throw new Error(\n    'M08_VALIDATION_ERROR: Missing required fields (gap_id, user_statement).'\n  );\n}\n\nconst allEvidence = $('Read EVIDENCE Tab').all().map(i => i.json);\nconst allGaps = $('Read GAPS Tab').all().map(i => i.json);\nconst allRuntime = $('Read RUNTIME_STATE Tab').all().map(i => i.json);\n\nconst getVal = (row, field, idx) => {\n  if (row[field] !== undefined && row[field] !== null) {\n    return row[field];\n  }\n  if (idx !== undefined && row[idx] !== undefined && row[idx] !== null) {\n    return row[idx];\n  }\n  return '';\n};\n\n// Assign the next sequential Evidence ID.\nlet maxEvNum = 0;\n\nfor (const e of allEvidence) {\n  const evId = String(getVal(e, 'EVIDENCE_ID', 0)).trim();\n  const match = evId.match(/^EVDS-(\\d{4})$/);\n\n  if (match) {\n    const num = parseInt(match[1], 10);\n    if (num > maxEvNum) maxEvNum = num;\n  }\n}\n\nconst assignedEvdsId = `EVDS-${String(maxEvNum + 1).padStart(4, '0')}`;\nconst now = new Date();\nconst nowIso = now.toISOString();\n\n// Find the exact user's target gap.\nconst targetGapRow = allGaps.find(g => {\n  const gId = String(getVal(g, 'GAP_ID', 0)).trim();\n  const gUser = String(getVal(g, 'USER_ID', 1)).trim();\n\n  return gId === gapId && gUser === userId;\n});\n\nif (!targetGapRow) {\n  throw new Error(\n    `GAP_NOT_FOUND: Gap '${gapId}' for user '${userId}' does not exist.`\n  );\n}\n\n// GAPS has 13 columns; STATUS is zero-based index 12.\nconst targetGapStatus = String(\n  getVal(targetGapRow, 'STATUS', 12)\n).trim().toUpperCase();\n\nif (targetGapStatus !== 'OPEN') {\n  throw new Error(\n    `GAP_NOT_OPEN: Gap '${gapId}' for user '${userId}' has status '${targetGapStatus}', expected 'OPEN'.`\n  );\n}\n\n// Count only the other OPEN gaps belonging to this exact user.\nconst remainingOpenGaps = allGaps.filter(g => {\n  const gId = String(getVal(g, 'GAP_ID', 0)).trim();\n  const gUser = String(getVal(g, 'USER_ID', 1)).trim();\n  const gStat = String(getVal(g, 'STATUS', 12)).trim().toUpperCase();\n\n  return (\n    gId &&\n    gUser === userId &&\n    gStat === 'OPEN' &&\n    gId !== gapId\n  );\n}).length;\n\nconst structuredMetadata = {\n  temporal_bounds: body.temporal_bounds || {\n    start_date: '',\n    end_date: '',\n    precision: 'UNKNOWN'\n  },\n  metric_dimension: body.metric_dimension || {\n    value: '',\n    unit: '',\n    qualifier: 'NONE'\n  },\n  attribution,\n  resolved_gap: gapId,\n  related_claim: relatedClaimId\n};\n\nconst pad = n => String(n).padStart(2, '0');\n\nconst tsDate =\n  `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;\n\nconst tsTime =\n  `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;\n\nlet execTag = '';\n\nif (\n  typeof $execution !== 'undefined' &&\n  $execution &&\n  $execution.id\n) {\n  execTag = `E${String($execution.id).replace(/[^a-zA-Z0-9_-]/g, '')}`;\n} else {\n  execTag = Math.random().toString(36).substring(2, 6).toUpperCase();\n}\n\nconst checkpointId = `CHK-EC03-TURN-${tsDate}-${tsTime}-${execTag}`;\n\nreturn [{\n  json: {\n    user_id: userId,\n    gap_id: gapId,\n    evidence_id: assignedEvdsId,\n    remaining_open_gaps: remainingOpenGaps,\n    checkpoint_id: checkpointId,\n\n    evidence_record: {\n      EVIDENCE_ID: assignedEvdsId,\n      USER_ID: userId,\n      EVIDENCE_TYPE: 'USER_STATEMENT',\n      SOURCE_ID: 'SRCE-STATEMENT-M08',\n      SOURCE_LOCATION: `M08 Interview Turn (GAP: ${gapId})`,\n      VERBATIM_QUOTE: statement,\n      SUPPORT_SCOPE:\n        body.context && body.context.missing_dimension\n          ? body.context.missing_dimension\n          : 'GENERAL',\n      ORIGIN: 'USER_STATEMENT',\n      STRUCTURED_DATA: JSON.stringify(structuredMetadata),\n      CREATED_AT: nowIso,\n      NOTES: `Ingested via WF-P01-03c M08 Turn Ingestor for ${gapId}`\n    },\n\n    // Only update columns that exist in the GAPS sheet.\n    gap_update_record: {\n      GAP_ID: gapId,\n      USER_ID: userId,\n      STATUS: 'RESOLVED'\n    },\n\n    runtime_checkpoint_record: {\n      CHECKPOINT_ID: checkpointId,\n      USER_ID: userId,\n      LIFECYCLE_STATE: 'NORMALIZED',\n      WORKFLOW_STATE:\n        remainingOpenGaps === 0 ? 'GATE_C_READY' : 'DISCOVERY_ACTIVE',\n      CONTROL_STATE:\n        remainingOpenGaps === 0 ? 'WAITING_FOR_HUMAN' : 'ACTIVE',\n      ACTIVE_MODULE: 'M08',\n      CURRENT_TRIGGER: 'INTERVIEW_TURN_SUBMITTED',\n      CURRENT_SCOPE: `GAP:${gapId}`,\n      OPEN_GAPS: String(remainingOpenGaps),\n      OPEN_CONFLICTS: '0',\n      PSOT_VERSION: 'v1.0',\n      RESUME_VERSION: 'v1.0',\n      RECOVERY_CONF: 'STANDARD',\n      EXCEPTION_ID: '',\n      TIMESTAMP: nowIso\n    }\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [720, 128],
+      "id": "cfa2bb1d-4121-4815-a5ae-0c55ae180b91",
+      "name": "Prepare Evidence & Update Records"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=130139404"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 130139404,
+          "mode": "list",
+          "cachedResultName": "EVIDENCE",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=130139404"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "EVIDENCE_ID": "={{ $json.evidence_record.EVIDENCE_ID }}",
+            "USER_ID": "={{ $json.evidence_record.USER_ID }}",
+            "EVIDENCE_TYPE": "={{ $json.evidence_record.EVIDENCE_TYPE }}",
+            "SOURCE_ID": "={{ $json.evidence_record.SOURCE_ID }}",
+            "SOURCE_LOCATION": "={{ $json.evidence_record.SOURCE_LOCATION }}",
+            "VERBATIM_QUOTE": "={{ $json.evidence_record.VERBATIM_QUOTE }}",
+            "SUPPORT_SCOPE": "={{ $json.evidence_record.SUPPORT_SCOPE }}",
+            "ORIGIN": "={{ $json.evidence_record.ORIGIN }}",
+            "STRUCTURED_DATA": "={{ $json.evidence_record.STRUCTURED_DATA }}",
+            "CREATED_AT": "={{ $json.evidence_record.CREATED_AT }}",
+            "NOTES": "={{ $json.evidence_record.NOTES }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "EVIDENCE_ID",
+              "displayName": "EVIDENCE_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "USER_ID",
+              "displayName": "USER_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "EVIDENCE_TYPE",
+              "displayName": "EVIDENCE_TYPE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "SOURCE_ID",
+              "displayName": "SOURCE_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "SOURCE_LOCATION",
+              "displayName": "SOURCE_LOCATION",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "VERBATIM_QUOTE",
+              "displayName": "VERBATIM_QUOTE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "SUPPORT_SCOPE",
+              "displayName": "SUPPORT_SCOPE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ORIGIN",
+              "displayName": "ORIGIN",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "STRUCTURED_DATA",
+              "displayName": "STRUCTURED_DATA",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "CREATED_AT",
+              "displayName": "CREATED_AT",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "NOTES",
+              "displayName": "NOTES",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [960, 128],
+      "id": "00698ad7-7af3-46ed-af68-ce1ecbdb7ea4",
+      "name": "Append to EVIDENCE Tab",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=1306753211"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1306753211,
+          "mode": "list",
+          "cachedResultName": "GAPS",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=1306753211"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "GAP_ID": "={{ $('Prepare Evidence & Update Records').first().json.gap_update_record.GAP_ID }}",
+            "USER_ID": "={{ $('Prepare Evidence & Update Records').first().json.gap_update_record.USER_ID }}",
+            "STATUS": "={{ $('Prepare Evidence & Update Records').first().json.gap_update_record.STATUS }}"
+          },
+          "matchingColumns": ["GAP_ID", "USER_ID"],
+          "schema": [
+            {
+              "id": "GAP_ID",
+              "displayName": "GAP_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "USER_ID",
+              "displayName": "USER_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "STATUS",
+              "displayName": "STATUS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1200, 128],
+      "id": "38ad97b0-c62e-498e-90e0-51379cbb96c8",
+      "name": "Update GAPS Tab",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=298760573"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 298760573,
+          "mode": "list",
+          "cachedResultName": "RUNTIME_STATE",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=298760573"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "CHECKPOINT_ID": "={{ $('Prepare Evidence & Update Records').first().json.runtime_checkpoint_record.CHECKPOINT_ID }}",
+            "USER_ID": "={{ $('Prepare Evidence & Update Records').first().json.runtime_checkpoint_record.USER_ID }}",
+            "LIFECYCLE_STATE": "={{ $('Prepare Evidence & Update Records').first().json.runtime_checkpoint_record.LIFECYCLE_STATE }}",
+            "WORKFLOW_STATE": "={{ $('Prepare Evidence & Update Records').first().json.runtime_checkpoint_record.WORKFLOW_STATE }}",
+            "CONTROL_STATE": "={{ $('Prepare Evidence & Update Records').first().json.runtime_checkpoint_record.CONTROL_STATE }}",
+            "ACTIVE_MODULE": "={{ $('Prepare Evidence & Update Records').first().json.runtime_checkpoint_record.ACTIVE_MODULE }}",
+            "CURRENT_TRIGGER": "={{ $('Prepare Evidence & Update Records').first().json.runtime_checkpoint_record.CURRENT_TRIGGER }}",
+            "CURRENT_SCOPE": "={{ $('Prepare Evidence & Update Records').first().json.runtime_checkpoint_record.CURRENT_SCOPE }}",
+            "OPEN_GAPS": "={{ $('Prepare Evidence & Update Records').first().json.runtime_checkpoint_record.OPEN_GAPS }}",
+            "OPEN_CONFLICTS": "={{ $('Prepare Evidence & Update Records').first().json.runtime_checkpoint_record.OPEN_CONFLICTS }}",
+            "PSOT_VERSION": "={{ $('Prepare Evidence & Update Records').first().json.runtime_checkpoint_record.PSOT_VERSION }}",
+            "RESUME_VERSION": "={{ $('Prepare Evidence & Update Records').first().json.runtime_checkpoint_record.RESUME_VERSION }}",
+            "RECOVERY_CONF": "={{ $('Prepare Evidence & Update Records').first().json.runtime_checkpoint_record.RECOVERY_CONF }}",
+            "EXCEPTION_ID": "={{ $('Prepare Evidence & Update Records').first().json.runtime_checkpoint_record.EXCEPTION_ID }}",
+            "TIMESTAMP": "={{ $('Prepare Evidence & Update Records').first().json.runtime_checkpoint_record.TIMESTAMP }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "CHECKPOINT_ID",
+              "displayName": "CHECKPOINT_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "USER_ID",
+              "displayName": "USER_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "LIFECYCLE_STATE",
+              "displayName": "LIFECYCLE_STATE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "WORKFLOW_STATE",
+              "displayName": "WORKFLOW_STATE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CONTROL_STATE",
+              "displayName": "CONTROL_STATE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "ACTIVE_MODULE",
+              "displayName": "ACTIVE_MODULE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CURRENT_TRIGGER",
+              "displayName": "CURRENT_TRIGGER",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CURRENT_SCOPE",
+              "displayName": "CURRENT_SCOPE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "OPEN_GAPS",
+              "displayName": "OPEN_GAPS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "OPEN_CONFLICTS",
+              "displayName": "OPEN_CONFLICTS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "PSOT_VERSION",
+              "displayName": "PSOT_VERSION",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "RESUME_VERSION",
+              "displayName": "RESUME_VERSION",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "RECOVERY_CONF",
+              "displayName": "RECOVERY_CONF",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "EXCEPTION_ID",
+              "displayName": "EXCEPTION_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "TIMESTAMP",
+              "displayName": "TIMESTAMP",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1440, 128],
+      "id": "ac097b73-e4cb-4ebb-850a-e6bcb67f404e",
+      "name": "Append to RUNTIME_STATE Tab",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"status\": \"EVIDENCE_INGESTED\",\n  \"user_id\": \"{{ $('Prepare Evidence & Update Records').first().json.user_id }}\",\n  \"evidence_id\": \"{{ $('Prepare Evidence & Update Records').first().json.evidence_id }}\",\n  \"gap_closed\": \"{{ $('Prepare Evidence & Update Records').first().json.gap_id }}\",\n  \"remaining_open_gaps\": {{ $('Prepare Evidence & Update Records').first().json.remaining_open_gaps }},\n  \"next_phase\": \"{{ $('Prepare Evidence & Update Records').first().json.remaining_open_gaps === 0 ? 'GATE_C_READY' : 'DISCOVERY_ACTIVE' }}\",\n  \"checkpoint_id\": \"{{ $('Prepare Evidence & Update Records').first().json.checkpoint_id }}\",\n  \"message\": \"{{ $('Prepare Evidence & Update Records').first().json.remaining_open_gaps === 0 ? 'All critical gaps resolved. Ready for Canonical PSOT synthesis.' : 'Metrics captured and verified. Evidence appended; gap resolved.' }}\"\n}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1680, 128],
+      "id": "d0bbebcb-836d-4f52-9a3a-5811211cf8ac",
+      "name": "Respond to Webhook: Turn Confirmed"
+    }
+  ],
+  "connections": {
+    "Webhook: Submit Interview Turn": {
+      "main": [
+        [
+          {
+            "node": "Read EVIDENCE Tab",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read GAPS Tab",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read RUNTIME_STATE Tab",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read EVIDENCE Tab": {
+      "main": [
+        [
+          {
+            "node": "Merge Input Reads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read GAPS Tab": {
+      "main": [
+        [
+          {
+            "node": "Merge Input Reads",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Read RUNTIME_STATE Tab": {
+      "main": [
+        [
+          {
+            "node": "Merge Input Reads",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Merge Input Reads": {
+      "main": [
+        [
+          {
+            "node": "Prepare Evidence & Update Records",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Evidence & Update Records": {
+      "main": [
+        [
+          {
+            "node": "Append to EVIDENCE Tab",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append to EVIDENCE Tab": {
+      "main": [
+        [
+          {
+            "node": "Update GAPS Tab",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update GAPS Tab": {
+      "main": [
+        [
+          {
+            "node": "Append to RUNTIME_STATE Tab",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append to RUNTIME_STATE Tab": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook: Turn Confirmed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "staticData": null,
+  "pinData": {},
+  "triggerCount": 1,
+  "meta": null
+}

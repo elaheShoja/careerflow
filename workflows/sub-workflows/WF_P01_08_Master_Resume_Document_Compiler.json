@@ -1,0 +1,508 @@
+{
+  "name": "WF-P01-08 — Master Resume Document Compiler",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 32],
+      "id": "3ccb5acf-ef24-4e9c-83fc-538b52a433f4",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 208],
+      "id": "84b8ecae-1988-4f84-ac19-eb6f2b25c2a2",
+      "name": "Manual Trigger"
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Resolve Compiler Context & Gate D Precondition Guard\n * Enforces strict Gate D handoff preconditions, tenant isolation, and folder targets.\n * Strictly rejects input if workflow_state or control_state are missing or non-compliant.\n */\nlet inputData = {};\ntry {\n  const items = $input.all();\n  if (items && items.length > 0 && items[0].json) {\n    inputData = items[0].json;\n  }\n} catch (e) {\n  inputData = {};\n}\n\nconst isSubworkflow = inputData && (inputData.status === 'GATE_D_COMPLETED' || inputData.user_id !== undefined);\nconst userId = String(inputData.user_id || 'USR-0001').trim();\nconst resumeVersion = String(inputData.resume_version || 'MR-v1.0').trim();\nconst workflowState = inputData.workflow_state !== undefined && inputData.workflow_state !== null ? String(inputData.workflow_state).trim() : '';\nconst controlState = inputData.control_state !== undefined && inputData.control_state !== null ? String(inputData.control_state).trim() : '';\nconst folderIdStore4 = String(inputData.folder_id_store_4 || 'REPLACE_WITH_DRIVE_FOLDER_STORE_4_MASTER_RESUMES').trim();\n\nif (isSubworkflow) {\n  if (inputData.status !== 'GATE_D_COMPLETED') {\n    throw new Error(`GATE_D_PRECONDITION_VIOLATION: Expected status 'GATE_D_COMPLETED', received '${inputData.status}'`);\n  }\n  if (!workflowState || workflowState !== 'GATE_D_PASSED') {\n    throw new Error(`GATE_D_PRECONDITION_VIOLATION: workflow_state is required and must be exactly 'GATE_D_PASSED', received '${workflowState || 'MISSING'}'`);\n  }\n  if (!controlState || controlState !== 'READY_FOR_NEXT_PHASE') {\n    throw new Error(`GATE_D_PRECONDITION_VIOLATION: control_state is required and must be exactly 'READY_FOR_NEXT_PHASE', received '${controlState || 'MISSING'}'`);\n  }\n}\n\nreturn [{\n  json: {\n    user_id: userId,\n    resume_version: resumeVersion,\n    execution_mode: isSubworkflow ? 'SUBWORKFLOW' : 'MANUAL_EXECUTION',\n    folder_id_store_4: folderIdStore4,\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [224, 112],
+      "id": "1d81f9db-5134-427e-bfcd-fa5411d98fb9",
+      "name": "Resolve Compiler Context"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=1483356962"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1483356962,
+          "mode": "list",
+          "cachedResultName": "REPRESENTATIONS",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=1483356962"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [464, 0],
+      "alwaysOutputData": true,
+      "id": "1dec33d9-e187-4c16-a784-601e35aa1586",
+      "name": "Read Approved REPRESENTATIONS",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "DOCUMENTS",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [464, 208],
+      "alwaysOutputData": true,
+      "id": "58e1949d-28bb-4c68-a28d-1ad3ec9229b9",
+      "name": "Read Existing DOCUMENTS",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "chooseBranch"
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [704, 112],
+      "id": "7aad9031-b3d2-450d-9f82-ffe6fe9a7332",
+      "name": "Merge Compiler Inputs"
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Assemble Master Resume Markdown & Provenance Frontmatter\n * Enforces strict USER_ID scoping, idempotency against DOCUMENTS, and canonical section formatting.\n */\nconst context = $('Resolve Compiler Context').first().json;\nconst currentUserId = context.user_id;\nconst targetVersion = context.resume_version;\n\nconst allReps = $('Read Approved REPRESENTATIONS').all().map(i => i.json);\nconst allDocs = $('Read Existing DOCUMENTS').all().map(i => i.json);\n\nconst getVal = (row, field, idx) => {\n  if (row[field] !== undefined && row[field] !== null) return row[field];\n  if (idx !== undefined && row[idx] !== undefined && row[idx] !== null) return row[idx];\n  return '';\n};\n\n// 1. Idempotency Check: Verify if this version is already compiled and frozen\nfor (const d of allDocs) {\n  const dId = String(getVal(d, 'DOCUMENT_ID', 0)).trim();\n  const dUser = String(getVal(d, 'USER_ID', 1)).trim();\n  const dType = String(getVal(d, 'DOCUMENT_TYPE', 2)).trim().toUpperCase();\n  const dVer = String(getVal(d, 'VERSION', 8)).trim();\n  const dStat = String(getVal(d, 'STATUS', 9)).trim().toUpperCase();\n  const dRef = String(getVal(d, 'DRIVE_FILE_REFERENCE', 7)).trim();\n\n  if (dId && dUser === currentUserId && dType === 'MASTER_RESUME' && dVer === targetVersion && dStat === 'FROZEN_CANONICAL') {\n    return [{\n      json: {\n        already_compiled: true,\n        user_id: currentUserId,\n        resume_version: targetVersion,\n        document_id: dId,\n        drive_file_id: dRef,\n        file_name: String(getVal(d, 'TITLE', 5)).trim(),\n        markdown_content: '',\n        total_representations_compiled: 0,\n        folder_id_store_4: context.folder_id_store_4,\n        compiled_representation_ids: [],\n        created_at: String(getVal(d, 'CREATED_AT', 10)).trim() || new Date().toISOString()\n      }\n    }];\n  }\n}\n\n// 2. Strict Filter: Representations MUST have matching USER_ID, target version, and ELIGIBLE status\nconst userReps = [];\nfor (const r of allReps) {\n  const rUser = String(getVal(r, 'USER_ID', 1)).trim();\n  if (!rUser || rUser !== currentUserId) {\n    continue; // Enforce strict tenant boundary; reject records without explicit USER_ID\n  }\n  const rVer = String(getVal(r, 'RESUME_VERSION', 2)).trim();\n  const rElig = String(getVal(r, 'ELIGIBILITY', 6)).trim().toUpperCase();\n  if (rVer === targetVersion && rElig === 'ELIGIBLE') {\n    userReps.push(r);\n  }\n}\n\nif (userReps.length === 0) {\n  throw new Error(`COMPILER_EMPTY_REPRESENTATIONS: No ELIGIBLE representations found for user ${currentUserId} under version ${targetVersion}`);\n}\n\n// 3. Group representation statements by section and collect IDs\nconst sections = {\n  SUMMARY: [],\n  EXPERIENCE: [],\n  SKILLS: [],\n  EDUCATION: [],\n  PROJECTS: []\n};\n\nconst compiledRepIds = [];\n\nfor (const r of userReps) {\n  const rId = String(getVal(r, 'REPRESENTATION_ID', 0)).trim();\n  const sec = String(getVal(r, 'SECTION', 3)).toUpperCase().trim();\n  const stmt = String(getVal(r, 'STATEMENT', 4)).trim();\n\n  if (rId) compiledRepIds.push(rId);\n\n  if (sections[sec] !== undefined && stmt) {\n    sections[sec].push(stmt);\n  }\n}\n\n// 4. Calculate next sequential DOCUMENT_ID (DOC-XXXX)\nlet maxDocNum = 0;\nfor (const d of allDocs) {\n  const docId = String(getVal(d, 'DOCUMENT_ID', 0)).trim();\n  const match = docId.match(/^DOC-(\\d{4})$/);\n  if (match) {\n    const num = parseInt(match[1], 10);\n    if (num > maxDocNum) maxDocNum = num;\n  }\n}\nconst assignedDocId = `DOC-${String(maxDocNum + 1).padStart(4, '0')}`;\nconst nowIso = new Date().toISOString();\n\n// 5. Assemble Markdown Document with Provenance YAML Frontmatter\nconst lines = [];\nlines.push('---');\nlines.push(`document_id: ${assignedDocId}`);\nlines.push(`user_id: ${currentUserId}`);\nlines.push(`resume_version: ${targetVersion}`);\nlines.push('source_entity: CAREER_PROFILE');\nlines.push(`compiled_at: ${nowIso}`);\nlines.push('governance_standard: CF-ARCH-FREEZE-V1.0');\nlines.push('compiled_representation_ids:');\ncompiledRepIds.forEach(id => lines.push(`  - ${id}`));\nlines.push('---\\n');\n\nlines.push(`# Master Resume (${targetVersion})`);\nlines.push(`**User ID:** ${currentUserId}  `);\nlines.push(`**Generated:** ${nowIso}  `);\nlines.push('**Status:** APPROVED / CANONICAL BASELINE\\n');\n\nif (sections.SUMMARY.length > 0) {\n  lines.push('## Professional Summary\\n');\n  sections.SUMMARY.forEach(s => lines.push(`${s}\\n`));\n}\n\nif (sections.EXPERIENCE.length > 0) {\n  lines.push('## Professional Experience\\n');\n  sections.EXPERIENCE.forEach(s => lines.push(`- ${s}`));\n  lines.push('');\n}\n\nif (sections.SKILLS.length > 0) {\n  lines.push('## Technical & Core Skills\\n');\n  sections.SKILLS.forEach(s => lines.push(`- ${s}`));\n  lines.push('');\n}\n\nif (sections.EDUCATION.length > 0) {\n  lines.push('## Education & Credentials\\n');\n  sections.EDUCATION.forEach(s => lines.push(`- ${s}`));\n  lines.push('');\n}\n\nif (sections.PROJECTS.length > 0) {\n  lines.push('## Key Projects\\n');\n  sections.PROJECTS.forEach(s => lines.push(`- ${s}`));\n  lines.push('');\n}\n\nconst markdownContent = lines.join('\\n');\nconst fileName = `Master_Resume_${targetVersion.replace(/[^a-zA-Z0-9._-]/g, '_')}.md`;\n\nreturn [{\n  json: {\n    already_compiled: false,\n    user_id: currentUserId,\n    resume_version: targetVersion,\n    document_id: assignedDocId,\n    file_name: fileName,\n    markdown_content: markdownContent,\n    total_representations_compiled: userReps.length,\n    folder_id_store_4: context.folder_id_store_4,\n    compiled_representation_ids: compiledRepIds,\n    created_at: nowIso\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [944, 112],
+      "id": "ef123a56-9d63-4936-bff8-09b37b63132f",
+      "name": "Assemble Master Resume Markdown"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e4b2d3e1-8849-493e-bc57-e17f53940c33",
+              "leftValue": "={{ $json.already_compiled }}",
+              "rightValue": false,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1168, 112],
+      "id": "de7e8638-1bd9-4add-996a-45e3f513de68",
+      "name": "Is Compilation Needed?"
+    },
+    {
+      "parameters": {
+        "operation": "createFromText",
+        "content": "={{ $json.markdown_content }}",
+        "name": "={{ $json.file_name }}",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "={{ $json.folder_id_store_4 }}",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [1408, 0],
+      "id": "dbc5fc4c-c58c-44af-a60a-c70b0c323d57",
+      "name": "Save Master Resume to Store_4",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_DRIVE_CREDENTIAL_ID",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "DOCUMENTS",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "DOCUMENT_ID": "={{ $('Assemble Master Resume Markdown').first().json.document_id }}",
+            "USER_ID": "={{ $('Assemble Master Resume Markdown').first().json.user_id }}",
+            "DOCUMENT_TYPE": "MASTER_RESUME",
+            "ENTITY_TYPE": "CAREER_PROFILE",
+            "ENTITY_ID": "={{ $('Assemble Master Resume Markdown').first().json.resume_version }}",
+            "TITLE": "={{ $('Assemble Master Resume Markdown').first().json.file_name }}",
+            "FORMAT": "MARKDOWN",
+            "DRIVE_FILE_REFERENCE": "={{ $('Save Master Resume to Store_4').first().json.id || $json.id }}",
+            "VERSION": "={{ $('Assemble Master Resume Markdown').first().json.resume_version }}",
+            "STATUS": "FROZEN_CANONICAL",
+            "CREATED_AT": "={{ $('Assemble Master Resume Markdown').first().json.created_at }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "DOCUMENT_ID",
+              "displayName": "DOCUMENT_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "USER_ID",
+              "displayName": "USER_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "DOCUMENT_TYPE",
+              "displayName": "DOCUMENT_TYPE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "ENTITY_TYPE",
+              "displayName": "ENTITY_TYPE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "ENTITY_ID",
+              "displayName": "ENTITY_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "TITLE",
+              "displayName": "TITLE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "FORMAT",
+              "displayName": "FORMAT",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "DRIVE_FILE_REFERENCE",
+              "displayName": "DRIVE_FILE_REFERENCE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "VERSION",
+              "displayName": "VERSION",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "STATUS",
+              "displayName": "STATUS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CREATED_AT",
+              "displayName": "CREATED_AT",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1648, 0],
+      "id": "91675a1f-b467-4cda-a550-c04ff96c0d7b",
+      "name": "Register in DOCUMENTS Tab",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Emit Compiler Handoff\n * Standardized downstream handoff payload for EC-08 sealing.\n */\nconst meta = $('Assemble Master Resume Markdown').first().json;\n\nlet driveFileId = meta.drive_file_id || '';\nif (!driveFileId) {\n  try {\n    const driveFile = $('Save Master Resume to Store_4').first().json;\n    driveFileId = driveFile.id || '';\n  } catch (e) {\n    driveFileId = '';\n  }\n}\n\nconst isSkipped = Boolean(meta.already_compiled);\n\nreturn [{\n  json: {\n    status: isSkipped ? 'COMPILATION_SKIPPED_EXISTING' : 'COMPILATION_COMPLETED',\n    user_id: meta.user_id,\n    resume_version: meta.resume_version,\n    document_id: meta.document_id,\n    drive_file_id: driveFileId,\n    file_name: meta.file_name,\n    representations_count: meta.total_representations_compiled,\n    already_compiled: isSkipped,\n    message: isSkipped\n      ? `Resume version ${meta.resume_version} is already compiled and frozen.`\n      : `Master Resume ${meta.resume_version} compiled and registered successfully.`,\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1888, 112],
+      "id": "f20945c5-3207-4673-9e5a-9f02a097509a",
+      "name": "Emit Compiler Handoff"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "SEUKDx8kdJCQyVve",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/SEUKDx8kdJCQyVve",
+          "cachedResultName": "WF-P01-09 — EC-08 Lifecycle Completion & Archive Sealing"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [2128, 112],
+      "id": "14c39ddf-c345-4731-aacb-4db79a0ed97e",
+      "name": "Call EC-08 Archive Sealing"
+    }
+  ],
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Resolve Compiler Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Resolve Compiler Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve Compiler Context": {
+      "main": [
+        [
+          {
+            "node": "Read Approved REPRESENTATIONS",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read Existing DOCUMENTS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Approved REPRESENTATIONS": {
+      "main": [
+        [
+          {
+            "node": "Merge Compiler Inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Existing DOCUMENTS": {
+      "main": [
+        [
+          {
+            "node": "Merge Compiler Inputs",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Compiler Inputs": {
+      "main": [
+        [
+          {
+            "node": "Assemble Master Resume Markdown",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assemble Master Resume Markdown": {
+      "main": [
+        [
+          {
+            "node": "Is Compilation Needed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Compilation Needed?": {
+      "main": [
+        [
+          {
+            "node": "Save Master Resume to Store_4",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Emit Compiler Handoff",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Master Resume to Store_4": {
+      "main": [
+        [
+          {
+            "node": "Register in DOCUMENTS Tab",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Register in DOCUMENTS Tab": {
+      "main": [
+        [
+          {
+            "node": "Emit Compiler Handoff",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Emit Compiler Handoff": {
+      "main": [
+        [
+          {
+            "node": "Call EC-08 Archive Sealing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "staticData": null,
+  "pinData": {},
+  "triggerCount": 0,
+  "meta": null
+}

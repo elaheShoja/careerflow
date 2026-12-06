@@ -13,6 +13,8 @@
     "typecheck": "pnpm --filter \"./packages/**\" --filter \"./apps/**\" run typecheck",
     "format": "prettier --write \"**/*.{ts,tsx,md,json,yaml}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,md,json,yaml}\"",
+    "workflows:sanitize": "node scripts/sanitize-n8n-workflows.mjs",
+    "workflows:check": "node scripts/sanitize-n8n-workflows.mjs --check",
     "clean": "node -e \"const fs = require('fs'); ['node_modules', 'dist', '.turbo', 'apps/web/dist', 'packages/contracts/dist'].forEach(p => fs.rmSync(p, { recursive: true, force: true }))\""
   },
   "devDependencies": {

@@ -1,0 +1,478 @@
+{
+  "name": "WF-P01-01b — Source File Extraction & Parsing Worker",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "ffe081a3-e8e6-4179-81d5-163593ebf624",
+      "name": "When clicking ‘Test workflow’",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [-784, 368]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Test harness: Replace or connect your incoming Google Drive binary stream here.\n// Expected input binary item key: 'data'\n// Expected input json metadata: file_id, file_name, mime_type\n\nconst item = $input.first();\nconst json = item ? item.json : {};\nconst binary = item && item.binary ? item.binary : {};\n\nreturn [{\n  json: {\n    file_id: json.file_id || 'DRIVE_FILE_ID_PLACEHOLDER',\n    file_name: json.file_name || (binary.data ? binary.data.fileName : 'sample_document.txt'),\n    mime_type: json.mime_type || (binary.data ? binary.data.mimeType : 'text/plain')\n  },\n  binary: binary\n}];"
+      },
+      "id": "693d6a7d-fb10-4346-8117-2c996f690ee1",
+      "name": "Initialize Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-528, 240]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.mime_type }}",
+                    "rightValue": "text/",
+                    "operator": {
+                      "type": "string",
+                      "operation": "startsWith"
+                    },
+                    "id": "d9eafa35-fc03-4c2b-970d-25dd0db6bac9"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "TEXT_MD"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.mime_type }}",
+                    "rightValue": "wordprocessingml",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    },
+                    "id": "f7f0c051-ef5a-49a2-903a-8ae4e927a074"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "DOCX"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.mime_type }}",
+                    "rightValue": "application/pdf",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "1f9a9dea-5b13-4819-ab4b-87a3d8d8545e"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "PDF"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.mime_type }}",
+                    "rightValue": "image/",
+                    "operator": {
+                      "type": "string",
+                      "operation": "startsWith"
+                    },
+                    "id": "45e2fc96-670c-465b-96e9-b6e4101af4fe"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "IMAGE"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "id": "2cd975d9-6ada-4481-8463-93d188753748",
+      "name": "Route by MIME Type",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [-288, 224]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst results = [];\n\nfor (let i = 0; i < items.length; i++) {\n  const item = items[i];\n  let rawText = '';\n\n  if (item.binary && item.binary.data) {\n    const buffer = await this.helpers.getBinaryDataBuffer(i, 'data');\n    rawText = buffer.toString('utf8');\n  }\n\n  results.push({\n    json: {\n      ...item.json,\n      raw_text: rawText,\n      extraction_method: 'DIRECT_TEXT_DECODE',\n      ocr_confidence: 'HIGH'\n    },\n    binary: item.binary\n  });\n}\n\nreturn results;"
+      },
+      "id": "1826957d-e1b5-4729-8efb-5cfd5963c5a0",
+      "name": "Decode Plain Text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "operation": "docx"
+      },
+      "id": "c616e893-2c95-433d-9388-6173534ec0f3",
+      "name": "Extract DOCX Text",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [0, 160]
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first();\nconst text = item.json.text || item.json.extractedText || '';\n\nreturn [{\n  json: {\n    ...$('Initialize Context').first().json,\n    raw_text: text,\n    extraction_method: 'NATIVE_DOCUMENT_EXTRACT',\n    ocr_confidence: 'HIGH'\n  },\n  binary: item.binary\n}];"
+      },
+      "id": "7c04b859-9ed0-432a-9424-67157bd554d1",
+      "name": "Format DOCX Extract",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [224, 160]
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "options": {}
+      },
+      "id": "f1d84834-f748-48c6-8e92-76600eda6987",
+      "name": "Extract PDF Text",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [0, 320]
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first();\nconst originalBinary = $('Initialize Context').first().binary;\nconst originalJson = $('Initialize Context').first().json;\n\nconst extracted = item.json.text || item.json.extractedText || '';\nconst trimmed = extracted.trim();\nconst isSearchable = trimmed.length > 30;\n\nreturn [{\n  json: {\n    ...originalJson,\n    raw_text: isSearchable ? trimmed : '',\n    is_searchable: isSearchable,\n    extraction_method: isSearchable ? 'SEARCHABLE_PDF_EXTRACT' : 'PENDING_OCR',\n    ocr_confidence: isSearchable ? 'HIGH' : 'UNKNOWN'\n  },\n  binary: originalBinary\n}];"
+      },
+      "id": "4deaa5b0-9541-4edb-9075-ca76c44b2151",
+      "name": "Evaluate PDF Text Density",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [224, 320]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "c71a396e-bc3d-4c3e-82d2-8b0100000001",
+              "leftValue": "={{ $json.is_searchable }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "bc20c720-77a3-45b4-ac4f-52327dfaa8bb",
+      "name": "Is Searchable PDF?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [448, 320]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "=\n{\n  \"contents\": [\n    {\n      \"parts\": [\n        {\n          \"text\": \"You are a strict, verbatim document OCR engine for career records. Transcribe all text from this file verbatim without omissions, summaries, or editorial remarks. Maintain reading sequence, dates, proper nouns, organizations, credentials, titles, tabular columns, and bullet lists exactly as written. If any word is illegible, transcribe it as [ILLEGIBLE]. Return only the transcribed text without conversational commentary.\"\n        },\n        {\n          \"inlineData\": {\n            \"mimeType\": \"{{ $json.image_mime_type }}\",\n            \"data\": \"{{ $json.image_base64 }}\"\n          }\n        }\n      ]\n    }\n  ],\n  \"generationConfig\": {\n    \"temperature\": 0.0\n  }\n}\n",
+        "options": {}
+      },
+      "id": "fa63cb43-f220-4237-9900-8ca117c4dace",
+      "name": "Gemini Vision OCR",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [816, 528],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "Jh2AFcvlwexHJLLe",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first();\nconst initItem = $('Initialize Context').first();\nconst candidates = item.json.candidates || [];\nlet text = '';\n\nif (candidates.length > 0 && candidates[0].content && candidates[0].content.parts) {\n  text = candidates[0].content.parts.map(p => p.text || '').join('\\n').trim();\n}\n\nreturn [{\n  json: {\n    ...initItem.json,\n    raw_text: text,\n    extraction_method: 'GEMINI_VISION_OCR',\n    ocr_confidence: text.length > 50 ? 'HIGH' : 'MEDIUM'\n  },\n  binary: initItem.binary\n}];"
+      },
+      "id": "6f25e9e8-b26b-4d60-a861-07ad134987fb",
+      "name": "Format OCR Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1040, 528]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\n\nconst item = $input.first();\nconst json = item.json;\nconst rawText = (json.raw_text || '').replace(/\\r\\n/g, '\\n').trim();\nconst charCount = rawText.length;\nconst isValid = charCount > 20;\n\n// Deterministic SHA-256 hash of original extracted text (G24/G25 Provenance)\nconst sha256Hash = crypto.createHash('sha256').update(rawText, 'utf8').digest('hex');\n\n// Refined, deterministic source subtype classification\nconst fileNameLower = (json.file_name || '').toLowerCase();\nconst textLower = rawText.toLowerCase();\nconst combinedCorpus = `${fileNameLower} ${textLower}`;\n\nlet subtype = 'DOCUMENT';\n\n// 1. CV / Resume Priority\nif (\n  fileNameLower.includes('cv') ||\n  fileNameLower.includes('resume') ||\n  fileNameLower.includes('lebenslauf') ||\n  textLower.includes('professional summary') ||\n  textLower.includes('core competencies')\n) {\n  subtype = 'CV';\n}\n// 2. Employment Records (Arbeitszeugnis / Work Recommendations)\nelse if (\n  fileNameLower.includes('arbeitszeugnis') ||\n  fileNameLower.includes('employment') ||\n  fileNameLower.includes('teamyar') ||\n  fileNameLower.includes('paka') ||\n  textLower.includes('arbeitszeugnis') ||\n  textLower.includes('employment verification') ||\n  textLower.includes('it-mentorings und praxisprojekts')\n) {\n  subtype = 'EMPLOYMENT_RECORD';\n}\n// 3. Educational Documents (University Degrees, Diplomas, Transcripts)\nelse if (\n  fileNameLower.includes('degree') ||\n  fileNameLower.includes('bachelor') ||\n  fileNameLower.includes('associate') ||\n  fileNameLower.includes('abschlusszeugnis') ||\n  fileNameLower.includes('notenaufstellung') ||\n  fileNameLower.includes('transkript') ||\n  textLower.includes('abschlusszeugnis') ||\n  textLower.includes('notenaufstellung') ||\n  textLower.includes('obermaturastudium') ||\n  textLower.includes('bachelorstudium') ||\n  textLower.includes('universität khayam') ||\n  textLower.includes('institut für frauen in birdjand')\n) {\n  subtype = 'EDUCATION_DOCUMENT';\n}\n// 4. Certificates & Recognition Letters (Language Tests, ZAB Statements)\nelse if (\n  fileNameLower.includes('zertifikat') ||\n  fileNameLower.includes('certificate') ||\n  fileNameLower.includes('zab') ||\n  fileNameLower.includes('osd') ||\n  fileNameLower.includes('ösd') ||\n  textLower.includes('ösd zertifikat') ||\n  textLower.includes('zeugnisbewertung für ausländische hochschulabschlüsse') ||\n  textLower.includes('zentralstelle für ausländisches bildungswesen')\n) {\n  subtype = 'CERTIFICATE';\n}\n\n// Language Detection Indicator\nconst hasGerman = /\\b(und|für|der|die|das|von|am|im|dem|des|ist|nicht|universität|zeugnis|notenaufstellung)\\b/i.test(rawText);\nconst hasPersian = /[\\u0600-\\u06FF]/.test(rawText);\n\nlet detectedLanguage = 'en';\nif (hasPersian) {\n  detectedLanguage = 'fa';\n} else if (hasGerman) {\n  detectedLanguage = 'de';\n}\n\nreturn [{\n  json: {\n    file_id: json.file_id || 'UNKNOWN_FILE_ID',\n    file_name: json.file_name || 'UNKNOWN_FILE_NAME',\n    mime_type: json.mime_type || 'application/octet-stream',\n    source_subtype: subtype,\n    source_language: detectedLanguage,\n    extraction_method: json.extraction_method || 'UNKNOWN',\n    extracted_text: rawText,          // Handed off to WF-P01-01 for downstream translation/segmentation\n    raw_original_text: rawText,       // Preserved for provenance in STRUCTURED_DATA\n    char_count: charCount,\n    sha256_hash: sha256Hash,\n    ocr_confidence: json.ocr_confidence || 'UNKNOWN',\n    is_valid: isValid\n  }\n}];"
+      },
+      "id": "14343a00-30f0-4064-ae1a-f95dcd173764",
+      "name": "Normalize Contract & Validate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1168, 240]
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [-752, 112],
+      "id": "92345299-75bd-490f-bdc9-8cf7567f2787",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst items = $input.all();\nconst results = [];\n\nfor (let i = 0; i < items.length; i++) {\n  const item = items[i];\n  let base64Data = '';\n  let mimeType = item.json.mime_type || 'image/jpeg';\n\n  if (item.binary && item.binary.data) {\n    const buffer = await this.helpers.getBinaryDataBuffer(i, 'data');\n    base64Data = buffer.toString('base64');\n    mimeType = item.binary.data.mimeType || mimeType;\n  }\n\n  results.push({\n    json: {\n      ...item.json,\n      image_base64: base64Data,\n      image_mime_type: mimeType\n    },\n    binary: item.binary\n  });\n}\n\nreturn results;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [624, 528],
+      "id": "c233eec8-446f-4802-b7db-08c64296ea23",
+      "name": "Prepare Image Base64"
+    }
+  ],
+  "connections": {
+    "When clicking ‘Test workflow’": {
+      "main": [
+        [
+          {
+            "node": "Initialize Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Initialize Context": {
+      "main": [
+        [
+          {
+            "node": "Route by MIME Type",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by MIME Type": {
+      "main": [
+        [
+          {
+            "node": "Decode Plain Text",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Extract DOCX Text",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Extract PDF Text",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Image Base64",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Gemini Vision OCR",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decode Plain Text": {
+      "main": [
+        [
+          {
+            "node": "Normalize Contract & Validate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract DOCX Text": {
+      "main": [
+        [
+          {
+            "node": "Format DOCX Extract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format DOCX Extract": {
+      "main": [
+        [
+          {
+            "node": "Normalize Contract & Validate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract PDF Text": {
+      "main": [
+        [
+          {
+            "node": "Evaluate PDF Text Density",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluate PDF Text Density": {
+      "main": [
+        [
+          {
+            "node": "Is Searchable PDF?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Searchable PDF?": {
+      "main": [
+        [
+          {
+            "node": "Normalize Contract & Validate",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Image Base64",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Vision OCR": {
+      "main": [
+        [
+          {
+            "node": "Format OCR Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format OCR Response": {
+      "main": [
+        [
+          {
+            "node": "Normalize Contract & Validate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Initialize Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Image Base64": {
+      "main": [
+        [
+          {
+            "node": "Gemini Vision OCR",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "staticData": null,
+  "pinData": {},
+  "triggerCount": 0,
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}

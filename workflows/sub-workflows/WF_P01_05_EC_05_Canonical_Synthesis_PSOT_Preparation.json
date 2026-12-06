@@ -1,0 +1,1413 @@
+{
+  "name": "WF-P01-05 — EC-05 Canonical Synthesis & PSOT Preparation",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "1e2d05f0-c7dc-4fda-bac4-5405d51387e2",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [-864, 496]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "cachedResultName": "CareerFlow Operational Database"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 989323983,
+          "mode": "list",
+          "cachedResultName": "CLAIMS",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=989323983"
+        },
+        "options": {}
+      },
+      "id": "f20c22f9-8c0b-43c4-a391-0d6d1fc4cced",
+      "name": "Read All CLAIMS Rows",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [-160, -32],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "cachedResultName": "CareerFlow Operational Database"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 2091041008,
+          "mode": "list",
+          "cachedResultName": "CONFLICTS",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=2091041008"
+        },
+        "options": {}
+      },
+      "id": "ff16b85a-3065-48ba-be0d-ba401c2a7b74",
+      "name": "Read Existing CONFLICTS Rows",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [-176, 208],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "cachedResultName": "CareerFlow Operational Database"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1795109333,
+          "mode": "list",
+          "cachedResultName": "CAREER_PROFILE",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=1795109333"
+        },
+        "options": {}
+      },
+      "id": "93a2080c-e501-49b7-a9de-d43fe3b5deff",
+      "name": "Read Existing CAREER_PROFILE Rows",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [-176, 400],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "cachedResultName": "CareerFlow Operational Database"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 2014008282,
+          "mode": "list",
+          "cachedResultName": "SKILLS",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=2014008282"
+        },
+        "options": {}
+      },
+      "id": "fda037f0-24d3-4563-b6de-f5d8f0c87b01",
+      "name": "Read Existing SKILLS Rows",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [-192, 592],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Node 6: Human Gate B Conflict Guard & Payload Prep\n * Enforces Human Gate B: Blocks canonical promotion if unadjudicated FATAL or MAJOR conflicts exist.\n * Sanitizes verified claims for Gemini PSOT synthesis.\n */\n\nconst conflictsInput = $('Read Existing CONFLICTS Rows').all();\nconst claimsInput = $('Read All CLAIMS Rows').all();\n\nconst blockingConflicts = [];\nfor (const item of conflictsInput) {\n  const row = item.json;\n  const status = String(row.RESOLUTION_STAT || row[6] || '').toUpperCase();\n  const severity = String(row.SEVERITY || row[2] || '').toUpperCase();\n  const confId = row.CONFLICT_ID || row[0] || 'CONF-UNKNOWN';\n\n  if (status === 'UNRESOLVED' && (severity === 'FATAL' || severity === 'MAJOR')) {\n    blockingConflicts.push(`${confId} (${severity}: ${row.DESCRIPTION || row[5] || 'Unspecified'})`);\n  }\n}\n\nif (blockingConflicts.length > 0) {\n  throw new Error(\n    `HUMAN_GATE_B_BLOCKED: Canonical PSOT synthesis halted due to ${blockingConflicts.length} unresolved high-severity conflict(s):\\n` +\n    blockingConflicts.join('\\n') +\n    `\\nAction required: Adjudicate open conflicts in the CONFLICTS tab prior to EC-05 execution.`\n  );\n}\n\nif (!claimsInput || claimsInput.length === 0) {\n  throw new Error('EC05_EMPTY_CLAIMS_INPUT: No claims detected in CLAIMS tab.');\n}\n\nconst sanitizedClaims = [];\n\nfor (const item of claimsInput) {\n  const row = item.json;\n  const claimId = row.CLAIM_ID || row[0];\n\n  if (!claimId || !String(claimId).startsWith('CLAM-')) {\n    continue;\n  }\n\n  sanitizedClaims.push({\n    claim_id: claimId,\n    claim_type: row.CLAIM_TYPE || row[1] || '',\n    subject: row.SUBJECT || row[2] || '',\n    predicate: row.PREDICATE || row[3] || '',\n    object: row.OBJECT || row[4] || '',\n    scope: row.SCOPE || row[5] || '',\n    start_date: row.START_DATE || row[6] || '',\n    start_precision: row.START_PRECISION || row[7] || '',\n    end_date: row.END_DATE || row[8] || '',\n    end_precision: row.END_PRECISION || row[9] || '',\n    attribution: row.ATTRIBUTION || row[10] || '',\n    ownership: row.OWNERSHIP || row[11] || '',\n    causality: row.CAUSALITY || row[12] || '',\n    metric_value: row.METRIC_VALUE || row[13] || '',\n    metric_unit: row.METRIC_UNIT || row[14] || '',\n    metric_qual: row.METRIC_QUAL || row[15] || '',\n    claim_status: row.CLAIM_STATUS || row[16] || '',\n    verify_status: row.VERIFY_STATUS || row[17] || '',\n    evidence_ids: row.EVIDENCE_IDS || row[18] || '',\n    notes: row.NOTES || row[19] || ''\n  });\n}\n\nif (sanitizedClaims.length === 0) {\n  throw new Error('EC05_NO_VALID_CLAIMS: No valid CLAM-XXXX claims available for canonical synthesis.');\n}\n\nreturn [{\n  json: {\n    total_claims_loaded: sanitizedClaims.length,\n    claims_payload: sanitizedClaims\n  }\n}];"
+      },
+      "id": "3ad7b668-bd13-4370-939b-0bb88b4be319",
+      "name": "Human Gate B Guard & Payload Prep",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [512, 304]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Synthesize the following verified atomic claims into canonical CAREER_PROFILE entities and SKILLS inventory:\n{{ JSON.stringify($json.claims_payload, null, 2) }}",
+        "options": {
+          "systemMessage": "You are operating strictly under Contract EC-05 (Candidate Canonical Synthesis & PSOT Preparation) of the CareerFlow PKMRS System, implementing modules M11 and M12.\n\nOBJECTIVE:\nTransform verified atomic claims (CLAM-XXXX) into canonical, structured professional entities for CAREER_PROFILE (Store 3) and an atomized, deduplicated skill inventory for SKILLS (Store 4).\n\nCRITICAL GOVERNANCE INVARIANTS (G01–G32):\n- G01/G02: Never invent, extrapolate, or strengthen professional meaning. Use ONLY facts provided in the claims.\n- G03/G08: Responsibility != Ownership. Participation != Ownership. If a claim asserts team attribution or shared ownership, preserve that exact scope in ATTRIBUTION_SCOPE.\n- G06: Team Outcome != Individual Outcome.\n- G07: Technology Presence != Expertise. Mention of a tool implies working exposure, NOT advanced mastery, unless explicitly evidenced.\n- G10: Approximate != Exact. Retain approximate qualifiers or range dates exactly as stated.\n- G11: Unknown != None. Do not infer zero metric impact if quantitative magnitude was simply unstated.\n- G14/G15 & G18/G19: CAREER_PROFILE is canonical PSOT. Derived statements must cite EVERY contributing CLAIM_ID in source_claim_ids.\n- G24/G25: Unbroken provenance: Every profile block and skill MUST trace back to valid parent CLAM-XXXX IDs.\n\nENTITY TYPING & EDUCATION UNIFICATION RULES:\n- EDUCATION RECORD INTEGRITY: All formal academic degrees (Associate Degree, Bachelor's, Master's, Diplom, Obermaturastudium) MUST be classified as record_type: \"EDUCATION\".\n- Unify the degree title (role_title), institution (entity_name), field of study, and temporal bounds into a single canonical CAREER_PROFILE record.\n- Reserve record_type: \"CREDENTIAL\" strictly for professional licenses, bar admissions, government certifications, or external vocational certificates (e.g., Goethe/ÖSD language certificates). Academic diplomas and university degrees are EDUCATION.\n- THIRD-PARTY EXCLUSION: Synthesize profile records strictly for the primary candidate (Elahe Shoja). Never create experience, skill, or credential records for translators, notary officials, or evaluation offices.\n\nOUTPUT REQUIREMENTS:\nOutput RAW JSON ONLY. Do NOT use markdown code fences. Do NOT include conversational preambles or postscripts.\nThe root object MUST contain two arrays: profile_records and skills.\n\nPROFILE RECORD FIELDS:\nrecord_type: EXPERIENCE, EDUCATION, SUMMARY, PROJECT, or CREDENTIAL\nentity_name: canonical organization or institution (use empty string \"\" if source text omits the institution name; never invent placeholders)\nrole_title: formal position or degree title\nstart_date: ISO-8601 or empty\nend_date: ISO-8601, CURRENT, or empty\ncanonical_summary: concise factual overview\ncore_responsibilities: array of atomic responsibility statements\nkey_achievements: array of concrete evidence-backed outcomes or metrics\nattribution_scope: INDIVIDUAL, TEAM, SHARED, or ORGANIZATION\nsource_claim_ids: array of CLAM-XXXX identifiers\nverify_level: CANONICAL_DOCUMENTED, USER_VERIFIED, or PROVISIONAL\nnotes: string\n\nSKILL FIELDS:\nskill_name: canonical skill name\ncategory: LANGUAGE, FRAMEWORK, DATABASE, INFRASTRUCTURE, ARCHITECTURE, DOMAIN, LEADERSHIP, or METHODOLOGY\nproficiency_level: EXPOSURE, WORKING_KNOWLEDGE, PROFICIENT, or EXPERT\nfirst_used: earliest evidenced ISO-8601 date or empty\nlast_used: latest evidenced ISO-8601 date or empty\nyears_experience: string or empty\nrelated_claim_ids: array of CLAM-XXXX identifiers\nverify_level: CANONICAL_DOCUMENTED, SELF_ASSERTED, or PROVISIONAL\nnotes: string"
+        }
+      },
+      "id": "6f83eb81-c2f8-4edd-9885-7b751e81d4a9",
+      "name": "Gemini EC-05 Canonical Synthesis Engine",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [800, 304]
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {
+          "temperature": 0.1
+        }
+      },
+      "id": "cffad345-d19d-44fd-af26-b01b4a278fbc",
+      "name": "Google Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [800, 528],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "Klgye67s5elkQkqa",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Node 9: Parse & Validate PSOT Synthesis\n */\n\nconst rawInput = $input.first().json;\nlet rawText = rawInput.output !== undefined ? rawInput.output : rawInput.text;\n\nif (!rawText || typeof rawText !== 'string') {\n  throw new Error('EC05_EMPTY_GEMINI_OUTPUT: Gemini node returned empty output.');\n}\n\nlet cleaned = rawText.trim();\n\nif (cleaned.startsWith('```json')) {\n  cleaned = cleaned.replace(/^```json/, '').replace(/```$/, '').trim();\n} else if (cleaned.startsWith('```')) {\n  cleaned = cleaned.replace(/^```/, '').replace(/```$/, '').trim();\n}\n\nlet parsed;\ntry {\n  parsed = JSON.parse(cleaned);\n} catch (e) {\n  throw new Error(`EC05_JSON_PARSE_ERROR: Failed to parse Gemini output: ${e.message}\\nRaw: ${cleaned}`);\n}\n\nif (!parsed || typeof parsed !== 'object') {\n  throw new Error(\"EC05_INVALID_PAYLOAD: Output must be an object with 'profile_records' and 'skills'.\");\n}\n\nconst rawProfile = Array.isArray(parsed.profile_records) ? parsed.profile_records : [];\nconst rawSkills = Array.isArray(parsed.skills) ? parsed.skills : [];\n\nreturn [{\n  json: {\n    profile_candidates: rawProfile,\n    skill_candidates: rawSkills\n  }\n}];"
+      },
+      "id": "f572dbed-662a-40d2-b21b-0b5d8c71d86e",
+      "name": "Parse & Validate PSOT Synthesis",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1104, 304]
+    },
+    {
+      "parameters": {
+        "jsCode": "\n/**\n * Node 10: Format & Deduplicate PSOT Records\n * Physical Schemas:\n * - CAREER_PROFILE: 25 columns (PSOT_ID, USER_ID, ENTITY_TYPE ... STATUS)\n * - SKILLS: 12 columns (SKILL_ID, USER_ID, SKILL_NAME ... STATUS)\n *\n * Provenance:\n * CLAIM -> EVIDENCE_IDS -> EVIDENCE.EVIDENCE_ID -> EVIDENCE.SOURCE_ID\n *\n * Strictly enforces G01-G32:\n * - Tenant isolation enforced on deduplication fingerprints and claim lookups\n * - Global monotonic sequence preservation for PROF-#### and SKIL-####\n */\n\nconst sourceContext = $('Resolve EC-05 Source Inputs').first().json;\nconst currentUserId = String(sourceContext.user_id || 'USR-0001').trim();\n\nconst existingProfileInput = $('Read Existing CAREER_PROFILE Rows').all();\nconst existingSkillsInput = $('Read Existing SKILLS Rows').all();\nconst allClaimsInput = $('Read All CLAIMS Rows').all();\nconst allEvidenceInput = $('Read All EVIDENCE Rows').all();\nconst synthData = $('Parse & Validate PSOT Synthesis').first().json;\n\n// Helper to safely extract column values by name or fallback index\nconst getVal = (row, field, index) => {\n  if (row[field] !== undefined && row[field] !== null) return row[field];\n  if (index !== undefined && row[index] !== undefined && row[index] !== null) return row[index];\n  return '';\n};\n\n// ------------------------------------------------------------\n// 1. Build EVIDENCE -> SOURCE lookup (scoped to tenant if USER_ID present)\n// ------------------------------------------------------------\n\nconst evidenceSourceMap = new Map();\n\nfor (const item of allEvidenceInput) {\n  const row = item.json;\n  const rowUser = String(getVal(row, 'USER_ID', 1)).trim();\n\n  // If evidence sheet contains USER_ID, enforce tenant match; otherwise map globally\n  if (rowUser && rowUser !== currentUserId) {\n    continue;\n  }\n\n  const evidenceId = String(getVal(row, 'EVIDENCE_ID', 0)).trim();\n  const sourceId = String(getVal(row, 'SOURCE_ID', 3)).trim();\n\n  if (evidenceId && sourceId) {\n    evidenceSourceMap.set(evidenceId, sourceId);\n  }\n}\n\n// ------------------------------------------------------------\n// 2. Build CLAIM lookup index (strictly scoped to currentUserId)\n// ------------------------------------------------------------\n\nconst claimsIndex = new Map();\n\nfor (const item of allClaimsInput) {\n  const row = item.json;\n  const rowUser = String(getVal(row, 'USER_ID', 1)).trim();\n\n  // Enforce tenant boundary on claims\n  if (rowUser && rowUser !== currentUserId) {\n    continue;\n  }\n\n  const cId = getVal(row, 'CLAIM_ID', 0);\n\n  if (cId && String(cId).startsWith('CLAM-')) {\n    claimsIndex.set(String(cId).trim(), {\n      claim_id: String(cId).trim(),\n      claim_type: getVal(row, 'CLAIM_TYPE', 2),\n      subject: getVal(row, 'SUBJECT', 3),\n      predicate: getVal(row, 'PREDICATE', 4),\n      object: getVal(row, 'OBJECT', 5),\n      scope: getVal(row, 'SCOPE', 6),\n      start_date: getVal(row, 'START_DATE', 7),\n      start_precision: getVal(row, 'START_PRECISION', 8),\n      end_date: getVal(row, 'END_DATE', 9),\n      end_precision: getVal(row, 'END_PRECISION', 10),\n      attribution: getVal(row, 'ATTRIBUTION', 11),\n      ownership: getVal(row, 'OWNERSHIP', 12),\n      causality: getVal(row, 'CAUSALITY', 13),\n      metric_value: getVal(row, 'METRIC_VALUE', 14),\n      metric_unit: getVal(row, 'METRIC_UNIT', 15),\n      metric_qual: getVal(row, 'METRIC_QUAL', 16),\n      claim_status: getVal(row, 'CLAIM_STATUS', 17),\n      verify_status: getVal(row, 'VERIFY_STATUS', 18),\n      evidence_ids: getVal(row, 'EVIDENCE_IDS', 19),\n      notes: getVal(row, 'NOTES', 20)\n    });\n  }\n}\n\n// ------------------------------------------------------------\n// 3. Existing CAREER_PROFILE IDs (Global Max) & Fingerprints (Tenant-Scoped)\n// ------------------------------------------------------------\n\nlet maxProfId = 0;\nconst existingProfFingerprints = new Set();\n\nfor (const item of existingProfileInput) {\n  const row = item.json;\n\n  // Global ID High-Water Mark to prevent primary key collision\n  const pId = getVal(row, 'PSOT_ID', 0);\n  const match = String(pId).match(/^PROF-(\\d{4})$/);\n  if (match) {\n    const num = parseInt(match[1], 10);\n    if (num > maxProfId) {\n      maxProfId = num;\n    }\n  }\n\n  // Deduplication Fingerprints: Scope strictly to active tenant\n  const rowUser = String(getVal(row, 'USER_ID', 1)).trim();\n  if (!rowUser || rowUser === currentUserId) {\n    const org = getVal(row, 'ORGANIZATION', 6);\n    const title = getVal(row, 'FORMAL_TITLE', 4);\n    const sDate = getVal(row, 'START_DATE', 9);\n\n    if (org && title) {\n      existingProfFingerprints.add(\n        `${String(org).toUpperCase().trim()}|${String(title).toUpperCase().trim()}|${String(sDate).trim()}`\n      );\n    }\n  }\n}\n\n// ------------------------------------------------------------\n// 4. Process CAREER_PROFILE records\n// ------------------------------------------------------------\n\nconst formattedProfileRecords = [];\nlet profCounter = maxProfId;\n\nfor (const p of (synthData.profile_candidates || [])) {\n  const org = String(p.entity_name || '').trim();\n  const title = String(p.role_title || '').trim();\n  const sDate = String(p.start_date || '').trim();\n\n  const fingerprint = `${org.toUpperCase()}|${title.toUpperCase()}|${sDate}`;\n\n  // Intra-tenant deduplication check\n  if (existingProfFingerprints.has(fingerprint)) {\n    continue;\n  }\n\n  profCounter++;\n  const assignedProfId = 'PROF-' + String(profCounter).padStart(4, '0');\n  existingProfFingerprints.add(fingerprint);\n\n  // Normalize source claim IDs\n  let sourceClaimIds = [];\n  if (Array.isArray(p.source_claim_ids)) {\n    sourceClaimIds = p.source_claim_ids.map(id => String(id).trim()).filter(Boolean);\n  } else if (typeof p.source_claim_ids === 'string' && p.source_claim_ids.trim() !== '') {\n    sourceClaimIds = p.source_claim_ids.split(';').map(id => id.trim()).filter(Boolean);\n  }\n\n  const evidenceIdSet = new Set();\n  const sourceIdSet = new Set();\n  const ownershipVotes = new Set();\n  const causalityVotes = new Set();\n  const functionalRoleSet = new Set();\n  const locationSet = new Set();\n  const empTypeSet = new Set();\n  const relatedProjectsSet = new Set();\n\n  let startPrecision = 'UNKNOWN';\n  let endPrecision = 'UNKNOWN';\n  let hasApproximateClaim = false;\n  let hasDocumentedClaim = false;\n\n  for (const cId of sourceClaimIds) {\n    const claim = claimsIndex.get(cId);\n    if (!claim) continue;\n\n    if (claim.evidence_ids) {\n      const evidenceIds = String(claim.evidence_ids).split(';').map(e => e.trim()).filter(Boolean);\n      for (const evId of evidenceIds) {\n        evidenceIdSet.add(evId);\n        const sourceId = evidenceSourceMap.get(evId);\n        if (sourceId) {\n          sourceIdSet.add(sourceId);\n        }\n      }\n    }\n\n    if (String(claim.claim_type).toUpperCase() === 'ROLE' && claim.predicate) {\n      const pred = String(claim.predicate).trim();\n      if (pred && pred.toUpperCase() !== title.toUpperCase()) {\n        functionalRoleSet.add(pred);\n      }\n    }\n\n    const textCorpus = `${claim.scope} ${claim.notes} ${claim.predicate}`;\n    const locMatch = textCorpus.match(/(?:Location|Located in|based in|in)\\s*[:\\-]?\\s*([A-Za-z\\s]+(?:,\\s*[A-Za-z\\s]+)?)/i);\n    if (locMatch && locMatch[1]) {\n      const locClean = locMatch[1].trim();\n      if (!/^(the|a|an|project|team|role|germany)$/i.test(locClean) && locClean.length > 2) {\n        locationSet.add(locClean);\n      }\n    }\n\n    if (/\\bremote\\b/i.test(textCorpus)) {\n      locationSet.add('Remote');\n    }\n\n    if (/\\bfull[\\s\\-_]?time\\b/i.test(textCorpus)) {\n      empTypeSet.add('FULL_TIME');\n    } else if (/\\bpart[\\s\\-_]?time\\b/i.test(textCorpus)) {\n      empTypeSet.add('PART_TIME');\n    } else if (/\\bcontract(?:or)?\\b/i.test(textCorpus)) {\n      empTypeSet.add('CONTRACT');\n    } else if (/\\bfreelance\\b/i.test(textCorpus)) {\n      empTypeSet.add('FREELANCE');\n    }\n\n    if (String(claim.claim_type).toUpperCase() === 'PROJECT' || /\\bproject\\b/i.test(String(claim.claim_type))) {\n      if (claim.object) {\n        relatedProjectsSet.add(String(claim.object).trim());\n      } else if (claim.scope) {\n        relatedProjectsSet.add(String(claim.scope).trim());\n      }\n    } else {\n      const projMatch = textCorpus.match(/project\\s*[:\\-]?\\s*([A-Za-z0-9_\\-\\s]+)/i);\n      if (projMatch && projMatch[1] && projMatch[1].trim().length > 2) {\n        relatedProjectsSet.add(projMatch[1].trim());\n      }\n    }\n\n    if (claim.ownership) ownershipVotes.add(String(claim.ownership).toUpperCase());\n    if (claim.causality) causalityVotes.add(String(claim.causality).toUpperCase());\n\n    if (claim.start_precision && claim.start_precision !== 'UNKNOWN') startPrecision = claim.start_precision;\n    if (claim.end_precision && claim.end_precision !== 'UNKNOWN') endPrecision = claim.end_precision;\n\n    if (claim.verify_status === 'DOCUMENTED' || claim.verify_status === 'CONFIRMED') hasDocumentedClaim = true;\n    if (claim.start_precision === 'APPROXIMATE' || claim.metric_qual === 'APPROXIMATELY') hasApproximateClaim = true;\n  }\n\n  let attribution = String(p.attribution_scope || 'INDIVIDUAL').toUpperCase();\n  let ownership = ownershipVotes.has('INDIVIDUAL') && ownershipVotes.size === 1\n    ? 'INDIVIDUAL'\n    : (ownershipVotes.size > 0 ? Array.from(ownershipVotes)[0] : 'INDIVIDUAL');\n\n  if (attribution === 'TEAM' || attribution === 'SHARED') {\n    ownership = 'SHARED';\n  }\n\n  const causality = causalityVotes.has('SUPPORTED_CAUSALITY') ? 'SUPPORTED_CAUSALITY' : 'ASSOCIATION';\n  const verifyState = hasDocumentedClaim ? 'DOCUMENTED' : 'PROVISIONAL';\n  const uncertainState = hasApproximateClaim ? 'APPROXIMATE' : 'CERTAIN';\n\n  formattedProfileRecords.push({\n    PSOT_ID: assignedProfId,\n    USER_ID: currentUserId,\n    ENTITY_TYPE: String(p.record_type || 'EXPERIENCE').toUpperCase(),\n    CANONICAL_VALUE: p.canonical_summary || '',\n    FORMAL_TITLE: title,\n    FUNCTIONAL_ROLE: functionalRoleSet.size > 0 ? Array.from(functionalRoleSet).join('; ') : '',\n    ORGANIZATION: org,\n    LOCATION: locationSet.size > 0 ? Array.from(locationSet).join('; ') : '',\n    EMPLOYMENT_TYPE: empTypeSet.size > 0 ? Array.from(empTypeSet)[0] : '',\n    START_DATE: sDate,\n    START_PRECISION: startPrecision,\n    END_DATE: p.end_date || '',\n    END_PRECISION: endPrecision,\n    ATTRIBUTION: attribution,\n    OWNERSHIP: ownership,\n    CAUSALITY: causality,\n    VERIFY_STATE: verifyState,\n    UNCERTAIN_STATE: uncertainState,\n    CONFLICT_STATE: 'CLEAR',\n    CLAIM_IDS: sourceClaimIds.join(';'),\n    EVIDENCE_IDS: evidenceIdSet.size > 0 ? Array.from(evidenceIdSet).join(';') : '',\n    SOURCE_IDS: sourceIdSet.size > 0 ? Array.from(sourceIdSet).join(';') : '',\n    RELATED_PROJECTS: relatedProjectsSet.size > 0 ? Array.from(relatedProjectsSet).join('; ') : '',\n    VERSION: 'PSOT-v1.0',\n    STATUS: 'CANONICAL'\n  });\n}\n\n// ------------------------------------------------------------\n// 5. Existing SKILLS IDs (Global Max) & Names (Tenant-Scoped)\n// ------------------------------------------------------------\n\nlet maxSkilId = 0;\nconst existingSkilNames = new Set();\n\nfor (const item of existingSkillsInput) {\n  const row = item.json;\n\n  // Global ID High-Water Mark to prevent primary key collision\n  const sId = getVal(row, 'SKILL_ID', 0);\n  const match = String(sId).match(/^SKIL-(\\d{4})$/);\n  if (match) {\n    const num = parseInt(match[1], 10);\n    if (num > maxSkilId) {\n      maxSkilId = num;\n    }\n  }\n\n  // Deduplication Set: Scope strictly to active tenant\n  const rowUser = String(getVal(row, 'USER_ID', 1)).trim();\n  if (!rowUser || rowUser === currentUserId) {\n    const sName = getVal(row, 'SKILL_NAME', 2);\n    if (sName) {\n      existingSkilNames.add(String(sName).toUpperCase().trim());\n    }\n  }\n}\n\n// ------------------------------------------------------------\n// 6. Process SKILLS records\n// ------------------------------------------------------------\n\nconst formattedSkillRecords = [];\nlet skilCounter = maxSkilId;\n\nfor (const s of (synthData.skill_candidates || [])) {\n  const skillName = String(s.skill_name || '').trim();\n\n  // Intra-tenant deduplication check\n  if (!skillName || existingSkilNames.has(skillName.toUpperCase())) {\n    continue;\n  }\n\n  skilCounter++;\n  const assignedSkilId = 'SKIL-' + String(skilCounter).padStart(4, '0');\n  existingSkilNames.add(skillName.toUpperCase());\n\n  let relatedClaimIds = [];\n  if (Array.isArray(s.related_claim_ids)) {\n    relatedClaimIds = s.related_claim_ids.map(id => String(id).trim()).filter(Boolean);\n  } else if (typeof s.related_claim_ids === 'string' && s.related_claim_ids.trim() !== '') {\n    relatedClaimIds = s.related_claim_ids.split(';').map(id => id.trim()).filter(Boolean);\n  }\n\n  const skillEvidenceIdSet = new Set();\n  const linkedExperienceIds = new Set();\n  const skillProjectIdsSet = new Set();\n  let hasDocumentedClaim = false;\n\n  for (const cId of relatedClaimIds) {\n    const claim = claimsIndex.get(cId);\n    if (!claim) continue;\n\n    if (claim.evidence_ids) {\n      const evidenceIds = String(claim.evidence_ids).split(';').map(e => e.trim()).filter(Boolean);\n      for (const evId of evidenceIds) {\n        skillEvidenceIdSet.add(evId);\n      }\n    }\n\n    if (claim.verify_status === 'DOCUMENTED' || claim.verify_status === 'CONFIRMED') {\n      hasDocumentedClaim = true;\n    }\n\n    for (const prof of formattedProfileRecords) {\n      if (prof.CLAIM_IDS.split(';').includes(cId)) {\n        linkedExperienceIds.add(prof.PSOT_ID);\n        if (prof.RELATED_PROJECTS) {\n          prof.RELATED_PROJECTS.split(';')\n            .map(pr => pr.trim())\n            .filter(Boolean)\n            .forEach(pr => skillProjectIdsSet.add(pr));\n        }\n      }\n    }\n\n    if (String(claim.claim_type).toUpperCase() === 'PROJECT' || /\\bproject\\b/i.test(String(claim.claim_type))) {\n      if (claim.object) {\n        skillProjectIdsSet.add(String(claim.object).trim());\n      } else if (claim.scope) {\n        skillProjectIdsSet.add(String(claim.scope).trim());\n      }\n    }\n  }\n\n  const level = String(s.proficiency_level || 'WORKING_KNOWLEDGE').toUpperCase();\n  const verifyState = hasDocumentedClaim ? 'DOCUMENTED' : 'PROVISIONAL';\n\n  formattedSkillRecords.push({\n    SKILL_ID: assignedSkilId,\n    USER_ID: currentUserId,\n    SKILL_NAME: skillName,\n    CATEGORY: String(s.category || 'FRAMEWORK').toUpperCase(),\n    LEVEL: level,\n    FIRST_USED: s.first_used || '',\n    LAST_USED: s.last_used || '',\n    EXPERIENCE_IDS: linkedExperienceIds.size > 0 ? Array.from(linkedExperienceIds).join(';') : '',\n    PROJECT_IDS: skillProjectIdsSet.size > 0 ? Array.from(skillProjectIdsSet).join('; ') : '',\n    EVIDENCE_IDS: skillEvidenceIdSet.size > 0 ? Array.from(skillEvidenceIdSet).join(';') : '',\n    VERIFY_STATE: verifyState,\n    STATUS: 'CANONICAL'\n  });\n}\n\n// ------------------------------------------------------------\n// 7. Return summary output for downstream unpack/append nodes\n// ------------------------------------------------------------\n\nreturn [{\n  json: {\n    user_id: currentUserId,\n    has_profile_records: formattedProfileRecords.length > 0,\n    has_skill_records: formattedSkillRecords.length > 0,\n    new_profile_count: formattedProfileRecords.length,\n    new_skill_count: formattedSkillRecords.length,\n    total_profile_count: profCounter,\n    total_skill_count: skilCounter,\n    profile_items_to_append: formattedProfileRecords,\n    skill_items_to_append: formattedSkillRecords\n  }\n}];\n"
+      },
+      "id": "e270cac8-86a3-4651-b748-565b9132a6d6",
+      "name": "Format & Deduplicate PSOT Records",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1408, 304]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "cond-prof",
+              "leftValue": "={{ $json.has_profile_records }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "78ec1736-bc6f-4581-938e-c2a2a0002604",
+      "name": "Check If New Profile Records Exist",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1696, 304]
+    },
+    {
+      "parameters": {
+        "jsCode": "const summary = $('Format & Deduplicate PSOT Records').first().json;\nconst currentUserId = String($('Resolve EC-05 Source Inputs').first().json.user_id || 'USR-0001').trim();\nconst items = summary.profile_items_to_append || [];\n\nif (items.length === 0) {\n  return [];\n}\n\nreturn items.map(p => ({\n  json: {\n    ...p,\n    USER_ID: currentUserId\n  }\n}));"
+      },
+      "id": "2462e0a4-42d3-4698-9828-76ce4b5d8a6b",
+      "name": "Unpack Profile Items",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1904, 112]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "cachedResultName": "CareerFlow Operational Database"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1795109333,
+          "mode": "list",
+          "cachedResultName": "CAREER_PROFILE",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=1795109333"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "START_DATE": "={{ $json.START_DATE }}",
+            "END_DATE": "={{ $json.END_DATE }}",
+            "PSOT_ID": "={{ $json.PSOT_ID }}",
+            "ENTITY_TYPE": "= {{ $json.ENTITY_TYPE }}",
+            "CANONICAL_VALUE": "= {{ $json.CANONICAL_VALUE }}",
+            "FORMAL_TITLE": "= {{ $json.FORMAL_TITLE }}",
+            "ORGANIZATION": "={{ $json.ORGANIZATION }}",
+            "ATTRIBUTION": "={{ $json.ATTRIBUTION }}",
+            "VERIFY_STATE": "={{ $json.VERIFY_STATE }}",
+            "CLAIM_IDS": "={{ $json.CLAIM_IDS }}",
+            "FUNCTIONAL_ROLE": "={{ $json.FUNCTIONAL_ROLE }}",
+            "LOCATION": "={{ $json.LOCATION }}",
+            "EMPLOYMENT_TYPE": "={{ $json.EMPLOYMENT_TYPE }}",
+            "START_PRECISION": "={{ $json.START_PRECISION }}",
+            "END_PRECISION": "={{ $json.END_PRECISION }}",
+            "OWNERSHIP": "={{ $json.OWNERSHIP }}",
+            "CAUSALITY": "={{ $json.CAUSALITY }}",
+            "UNCERTAIN_STATE": "={{ $json.UNCERTAIN_STATE }}",
+            "CONFLICT_STATE": "={{ $json.CONFLICT_STATE }}",
+            "EVIDENCE_IDS": "={{ $json.EVIDENCE_IDS }}",
+            "SOURCE_IDS": "={{ $json.SOURCE_IDS }}",
+            "RELATED_PROJECTS": "={{ $json.RELATED_PROJECTS }}",
+            "VERSION": "={{ $json.VERSION }}",
+            "STATUS": "={{ $json.STATUS }}",
+            "USER_ID": "={{ $json.USER_ID }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "PSOT_ID",
+              "displayName": "PSOT_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "USER_ID",
+              "displayName": "USER_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "ENTITY_TYPE",
+              "displayName": "ENTITY_TYPE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CANONICAL_VALUE",
+              "displayName": "CANONICAL_VALUE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "FORMAL_TITLE",
+              "displayName": "FORMAL_TITLE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "FUNCTIONAL_ROLE",
+              "displayName": "FUNCTIONAL_ROLE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "ORGANIZATION",
+              "displayName": "ORGANIZATION",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "LOCATION",
+              "displayName": "LOCATION",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "EMPLOYMENT_TYPE",
+              "displayName": "EMPLOYMENT_TYPE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "START_DATE",
+              "displayName": "START_DATE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "START_PRECISION",
+              "displayName": "START_PRECISION",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "END_DATE",
+              "displayName": "END_DATE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "END_PRECISION",
+              "displayName": "END_PRECISION",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "ATTRIBUTION",
+              "displayName": "ATTRIBUTION",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "OWNERSHIP",
+              "displayName": "OWNERSHIP",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CAUSALITY",
+              "displayName": "CAUSALITY",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "VERIFY_STATE",
+              "displayName": "VERIFY_STATE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "UNCERTAIN_STATE",
+              "displayName": "UNCERTAIN_STATE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CONFLICT_STATE",
+              "displayName": "CONFLICT_STATE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CLAIM_IDS",
+              "displayName": "CLAIM_IDS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "EVIDENCE_IDS",
+              "displayName": "EVIDENCE_IDS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "SOURCE_IDS",
+              "displayName": "SOURCE_IDS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "RELATED_PROJECTS",
+              "displayName": "RELATED_PROJECTS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "VERSION",
+              "displayName": "VERSION",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "STATUS",
+              "displayName": "STATUS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "65a4dc03-3ce8-453c-94d6-80898b1acd6a",
+      "name": "Append to CAREER_PROFILE Tab",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [2160, 112],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "cond-skill",
+              "leftValue": "={{ $('Format & Deduplicate PSOT Records').first().json.has_skill_records }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "ba69a66a-3cb7-44bc-9142-7dfae5f8f43a",
+      "name": "Check If New Skill Records Exist",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [2400, 304]
+    },
+    {
+      "parameters": {
+        "jsCode": "const summary = $('Format & Deduplicate PSOT Records').first().json;\nconst currentUserId = String($('Resolve EC-05 Source Inputs').first().json.user_id || 'USR-0001').trim();\nconst items = summary.skill_items_to_append || [];\n\nif (items.length === 0) {\n  return [];\n}\n\nreturn items.map(s => ({\n  json: {\n    ...s,\n    USER_ID: currentUserId\n  }\n}));"
+      },
+      "id": "090bbfbe-f994-427b-9646-09379b119933",
+      "name": "Unpack Skill Items",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2656, 208]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "cachedResultName": "CareerFlow Operational Database"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 2014008282,
+          "mode": "list",
+          "cachedResultName": "SKILLS",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=2014008282"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "SKILL_ID": "={{ $json.SKILL_ID }}",
+            "SKILL_NAME": "={{ $json.SKILL_NAME }}",
+            "CATEGORY": "={{ $json.CATEGORY }}",
+            "FIRST_USED": "={{ $json.FIRST_USED }}",
+            "LAST_USED": "={{ $json.LAST_USED }}",
+            "LEVEL": "={{ $json.LEVEL }}",
+            "EXPERIENCE_IDS": "={{ $json.EXPERIENCE_IDS }}",
+            "VERIFY_STATE": "= {{ $json.VERIFY_STATE }}",
+            "PROJECT_IDS": "={{ $json.PROJECT_IDS }}",
+            "EVIDENCE_IDS": "={{ $json.EVIDENCE_IDS }}",
+            "STATUS": "={{ $json.STATUS }}",
+            "USER_ID": "={{ $json.USER_ID }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "SKILL_ID",
+              "displayName": "SKILL_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "USER_ID",
+              "displayName": "USER_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "SKILL_NAME",
+              "displayName": "SKILL_NAME",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CATEGORY",
+              "displayName": "CATEGORY",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "LEVEL",
+              "displayName": "LEVEL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "FIRST_USED",
+              "displayName": "FIRST_USED",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "LAST_USED",
+              "displayName": "LAST_USED",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "EXPERIENCE_IDS",
+              "displayName": "EXPERIENCE_IDS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "PROJECT_IDS",
+              "displayName": "PROJECT_IDS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "EVIDENCE_IDS",
+              "displayName": "EVIDENCE_IDS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "VERIFY_STATE",
+              "displayName": "VERIFY_STATE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "STATUS",
+              "displayName": "STATUS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "7b06c1b3-54a9-4078-8b6d-5b8ab64f8119",
+      "name": "Append to SKILLS Tab",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [2912, 208],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "cachedResultName": "CareerFlow Operational Database"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 298760573,
+          "mode": "list",
+          "cachedResultName": "RUNTIME_STATE",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=298760573"
+        },
+        "options": {}
+      },
+      "id": "bffbf467-e58f-4c4c-9557-64f2141946f9",
+      "name": "Read Latest RUNTIME_STATE Rows",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [3152, 304],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build EC-05 Checkpoint\nconst summary = $('Format & Deduplicate PSOT Records').first().json;\nconst sourceContext = $('Resolve EC-05 Source Inputs').first().json;\nconst currentUserId = sourceContext.user_id || 'USR-0001';\nconst executionMode = sourceContext.execution_mode || 'MANUAL_EXECUTION';\n\n// 1. Generate collision-resistant Checkpoint ID\nconst now = new Date();\nconst pad = (n) => String(n).padStart(2, '0');\nconst tsDate = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;\nconst tsTime = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;\n\nlet execTag = '';\nif (typeof $execution !== 'undefined' && $execution &&$execution.id) {\n  execTag = `E${String($execution.id).replace(/[^a-zA-Z0-9_-]/g, '')}`;\n} else {\n  execTag = Math.random().toString(36).substring(2, 6).toUpperCase();\n}\nconst checkpointId = `CHK-EC05-${tsDate}-${tsTime}-${execTag}`;\n\n// 2. Resolve latest open counters scoped strictly to currentUserId\nconst rows = $('Read Latest RUNTIME_STATE Rows').all();\nlet openGaps = '0';\nlet openConflicts = '0';\n\nif (rows && rows.length > 0) {\n  for (let i = rows.length - 1; i >= 0; i--) {\n    const r = rows[i].json;\n    const rUser = String(r.USER_ID ?? r[1] ?? '').trim();\n    if (rUser === currentUserId) {\n      const gVal = r.OPEN_GAPS ?? r[8];\n      const cVal = r.OPEN_CONFLICTS ?? r[9];\n      if (gVal !== undefined && gVal !== null && String(gVal).trim() !== '') {\n        openGaps = String(gVal).trim();\n      }\n      if (cVal !== undefined && cVal !== null && String(cVal).trim() !== '') {\n        openConflicts = String(cVal).trim();\n      }\n      break;\n    }\n  }\n}\n\nreturn [{\n  json: {\n    CHECKPOINT_ID: checkpointId,\n    USER_ID: currentUserId,\n    LIFECYCLE_STATE: 'CANONICAL_SYNTHESIZED',\n    WORKFLOW_STATE: 'REPRESENTATION_DERIVATION',\n    CONTROL_STATE: 'RUNNING',\n    ACTIVE_MODULE: 'EC-05',\n    CURRENT_TRIGGER: executionMode,\n    CURRENT_SCOPE: `PROF:${summary.new_profile_count || 0} / SKIL:${summary.new_skill_count || 0}`,\n    OPEN_GAPS: openGaps,\n    OPEN_CONFLICTS: openConflicts,\n    PSOT_VERSION: 'v1.0',\n    RESUME_VERSION: 'v1.0',\n    RECOVERY_CONF: 'STANDARD',\n    EXCEPTION_ID: '',\n    TIMESTAMP: now.toISOString()\n  }\n}];\n"
+      },
+      "id": "f3ec2410-c959-4c15-9097-4d7a588df1cd",
+      "name": "Build EC-05 Checkpoint",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3408, 304]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "cachedResultName": "CareerFlow Operational Database"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 298760573,
+          "mode": "list",
+          "cachedResultName": "RUNTIME_STATE",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=298760573"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "CHECKPOINT_ID": "={{ $json.CHECKPOINT_ID }}",
+            "LIFECYCLE_STATE": "={{ $json.LIFECYCLE_STATE }}",
+            "WORKFLOW_STATE": "={{ $json.WORKFLOW_STATE }}",
+            "CONTROL_STATE": "={{ $json.CONTROL_STATE }}",
+            "ACTIVE_MODULE": "={{ $json.ACTIVE_MODULE }}",
+            "CURRENT_TRIGGER": "={{ $json.CURRENT_TRIGGER }}",
+            "CURRENT_SCOPE": "={{ $json.CURRENT_SCOPE }}",
+            "OPEN_GAPS": "={{ $json.OPEN_GAPS }}",
+            "OPEN_CONFLICTS": "={{ $json.OPEN_CONFLICTS }}",
+            "PSOT_VERSION": "={{ $json.PSOT_VERSION }}",
+            "RESUME_VERSION": "={{ $json.RESUME_VERSION }}",
+            "RECOVERY_CONF": "={{ $json.RECOVERY_CONF }}",
+            "EXCEPTION_ID": "={{ $json.EXCEPTION_ID }}",
+            "TIMESTAMP": "={{ $json.TIMESTAMP }}",
+            "USER_ID": "={{ $json.USER_ID }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "CHECKPOINT_ID",
+              "displayName": "CHECKPOINT_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "USER_ID",
+              "displayName": "USER_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "LIFECYCLE_STATE",
+              "displayName": "LIFECYCLE_STATE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "WORKFLOW_STATE",
+              "displayName": "WORKFLOW_STATE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CONTROL_STATE",
+              "displayName": "CONTROL_STATE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "ACTIVE_MODULE",
+              "displayName": "ACTIVE_MODULE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CURRENT_TRIGGER",
+              "displayName": "CURRENT_TRIGGER",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CURRENT_SCOPE",
+              "displayName": "CURRENT_SCOPE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "OPEN_GAPS",
+              "displayName": "OPEN_GAPS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "OPEN_CONFLICTS",
+              "displayName": "OPEN_CONFLICTS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "PSOT_VERSION",
+              "displayName": "PSOT_VERSION",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "RESUME_VERSION",
+              "displayName": "RESUME_VERSION",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "RECOVERY_CONF",
+              "displayName": "RECOVERY_CONF",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "EXCEPTION_ID",
+              "displayName": "EXCEPTION_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "TIMESTAMP",
+              "displayName": "TIMESTAMP",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "1176b965-a6c3-4612-aca1-6f0d9ee09587",
+      "name": "Emit Checkpoint to RUNTIME_STATE",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [3664, 304],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "numberInputs": 5
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [144, 272],
+      "id": "62d96b90-9e41-49ec-88b9-8c707d6e0c87",
+      "name": "Synchronize EC-05 Input Data"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 130139404,
+          "mode": "list",
+          "cachedResultName": "EVIDENCE",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=130139404"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [-160, 896],
+      "id": "e2dbf91e-9115-4a0c-bbb0-80638dcacda2",
+      "name": "Read All EVIDENCE Rows",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\n // Return PSOT Handoff\n// Emits the standardized Phase 3 orchestrator handoff envelope for EC-05\nconst summary = $('Format & Deduplicate PSOT Records').first().json;\nconst checkpoint = $('Build EC-05 Checkpoint').first().json;\n\nconst profileItems = Array.isArray(summary.profile_items_to_append) \n  ? summary.profile_items_to_append \n  : [];\nconst skillItems = Array.isArray(summary.skill_items_to_append) \n  ? summary.skill_items_to_append \n  : [];\n\nreturn [{\n  json: {\n    status: 'CANONICAL_SYNTHESIS_COMPLETED',\n    user_id: checkpoint.USER_ID || 'USR-0001',\n    active_module: 'EC-05',\n    checkpoint_id: checkpoint.CHECKPOINT_ID,\n    new_profile_count: summary.new_profile_count || 0,\n    new_skill_count: summary.new_skill_count || 0,\n    total_profile_count: summary.total_profile_count || 0,\n    total_skill_count: summary.total_skill_count || 0,\n    profile_ids: profileItems.map(p => p.PSOT_ID),\n    skill_ids: skillItems.map(s => s.SKILL_ID),\n    open_gaps: checkpoint.OPEN_GAPS || '0',\n    open_conflicts: checkpoint.OPEN_CONFLICTS || '0',\n    lifecycle_state: checkpoint.LIFECYCLE_STATE || 'CANONICAL_SYNTHESIZED',\n    workflow_state: checkpoint.WORKFLOW_STATE || 'REPRESENTATION_DERIVATION',\n    control_state: checkpoint.CONTROL_STATE || 'RUNNING',\n    timestamp: new Date().toISOString()\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3888, 304],
+      "id": "e05ab6e2-8e78-417b-9259-5639d66f6a29",
+      "name": "Return PSOT Handoff"
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [-880, 192],
+      "id": "f31b59b2-0e1e-41ba-a9eb-7ac75674e739",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "jsCode": "\n // Resolve EC-05 Source Inputs\nlet inputData = {};\n\ntry {\n  const items = $input.all();\n  if (items && items.length > 0 && items[0].json) {\n    inputData = items[0].json;\n  }\n} catch (e) {\n  inputData = {};\n}\n\nconst isSubworkflow = inputData && (inputData.user_id !== undefined || inputData.status !== undefined);\nconst userId = String(inputData.user_id || 'USR-0001').trim();\nconst sourceId = String(inputData.source_id || 'SRCE-0001').trim();\nconst executionMode = isSubworkflow ? 'SUBWORKFLOW' : 'MANUAL_EXECUTION';\n\nreturn [{\n  json: {\n    user_id: userId,\n    source_id: sourceId,\n    execution_mode: executionMode,\n    claims_analyzed: inputData.claims_analyzed || 0,\n    timestamp: new Date().toISOString()\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-544, 384],
+      "id": "4a0cbf28-86f3-4eea-b372-43a451f2ebe3",
+      "name": "Resolve EC-05 Source Inputs"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "rsX7mb4YLZESAxhg",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/rsX7mb4YLZESAxhg",
+          "cachedResultName": "WF-P01-06 — EC-06 Master Resume Representation Derivation"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [4112, 304],
+      "id": "84015fa0-8b17-4c28-83fa-d157477b561e",
+      "name": "Invoke EC-06 Representation Derivation"
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Resolve EC-05 Source Inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read All CLAIMS Rows": {
+      "main": [
+        [
+          {
+            "node": "Synchronize EC-05 Input Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Existing CONFLICTS Rows": {
+      "main": [
+        [
+          {
+            "node": "Synchronize EC-05 Input Data",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Read Existing CAREER_PROFILE Rows": {
+      "main": [
+        [
+          {
+            "node": "Synchronize EC-05 Input Data",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Read Existing SKILLS Rows": {
+      "main": [
+        [
+          {
+            "node": "Synchronize EC-05 Input Data",
+            "type": "main",
+            "index": 3
+          }
+        ]
+      ]
+    },
+    "Human Gate B Guard & Payload Prep": {
+      "main": [
+        [
+          {
+            "node": "Gemini EC-05 Canonical Synthesis Engine",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Gemini EC-05 Canonical Synthesis Engine",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini EC-05 Canonical Synthesis Engine": {
+      "main": [
+        [
+          {
+            "node": "Parse & Validate PSOT Synthesis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse & Validate PSOT Synthesis": {
+      "main": [
+        [
+          {
+            "node": "Format & Deduplicate PSOT Records",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format & Deduplicate PSOT Records": {
+      "main": [
+        [
+          {
+            "node": "Check If New Profile Records Exist",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check If New Profile Records Exist": {
+      "main": [
+        [
+          {
+            "node": "Unpack Profile Items",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Check If New Skill Records Exist",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Unpack Profile Items": {
+      "main": [
+        [
+          {
+            "node": "Append to CAREER_PROFILE Tab",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append to CAREER_PROFILE Tab": {
+      "main": [
+        [
+          {
+            "node": "Check If New Skill Records Exist",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check If New Skill Records Exist": {
+      "main": [
+        [
+          {
+            "node": "Unpack Skill Items",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read Latest RUNTIME_STATE Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Unpack Skill Items": {
+      "main": [
+        [
+          {
+            "node": "Append to SKILLS Tab",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append to SKILLS Tab": {
+      "main": [
+        [
+          {
+            "node": "Read Latest RUNTIME_STATE Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Latest RUNTIME_STATE Rows": {
+      "main": [
+        [
+          {
+            "node": "Build EC-05 Checkpoint",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build EC-05 Checkpoint": {
+      "main": [
+        [
+          {
+            "node": "Emit Checkpoint to RUNTIME_STATE",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Synchronize EC-05 Input Data": {
+      "main": [
+        [
+          {
+            "node": "Human Gate B Guard & Payload Prep",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read All EVIDENCE Rows": {
+      "main": [
+        [
+          {
+            "node": "Synchronize EC-05 Input Data",
+            "type": "main",
+            "index": 4
+          }
+        ]
+      ]
+    },
+    "Emit Checkpoint to RUNTIME_STATE": {
+      "main": [
+        [
+          {
+            "node": "Return PSOT Handoff",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Resolve EC-05 Source Inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve EC-05 Source Inputs": {
+      "main": [
+        [
+          {
+            "node": "Read All CLAIMS Rows",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read Existing CONFLICTS Rows",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read Existing CAREER_PROFILE Rows",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read Existing SKILLS Rows",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read All EVIDENCE Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Return PSOT Handoff": {
+      "main": [
+        [
+          {
+            "node": "Invoke EC-06 Representation Derivation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "staticData": null,
+  "pinData": {},
+  "triggerCount": 0,
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
