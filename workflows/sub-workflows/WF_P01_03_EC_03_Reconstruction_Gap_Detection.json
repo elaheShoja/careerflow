@@ -1,0 +1,878 @@
+{
+  "name": "WF-P01-03 — EC-03 Reconstruction & Gap Detection",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "b24c7bab-20ac-4a4a-8b76-a4f3aecfd9b0",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [-752, 240]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 989323983,
+          "mode": "list",
+          "cachedResultName": "CLAIMS",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=989323983"
+        },
+        "options": {}
+      },
+      "id": "2324c8d3-460b-4b8d-bd0f-8678b8af58ce",
+      "name": "Read All CLAIMS Rows",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [-304, 128],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1306753211,
+          "mode": "list",
+          "cachedResultName": "GAPS",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=1306753211"
+        },
+        "options": {}
+      },
+      "id": "6f80a657-b1f8-4ec8-a5e5-6ce9655aef5b",
+      "name": "Read Existing GAPS Rows",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [736, 112],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst sourceContext = $('Resolve EC-03 Source Inputs').first().json;\nconst currentUserId = sourceContext.user_id || 'USR-0001';\n\nconst userClaims = $input.all()\n  .map(item => item.json)\n  .filter(r => (r.USER_ID || 'USR-0001') === currentUserId);\n\nlet targetClaims = [];\nlet contextClaims = [];\n\nif (\n  sourceContext.execution_mode === 'SUBWORKFLOW' &&\n  Array.isArray(sourceContext.target_claims)\n) {\n  targetClaims = sourceContext.target_claims.filter(\n    c => (c.USER_ID || currentUserId) === currentUserId\n  );\n\n  const targetIdSet = new Set(\n    targetClaims.map(c => c.CLAIM_ID)\n  );\n\n  contextClaims = userClaims.filter(\n    r => !targetIdSet.has(r.CLAIM_ID)\n  );\n} else {\n  targetClaims = userClaims.filter(\n    r =>\n      r.CLAIM_STATUS === 'EXTRACTED' ||\n      r.VERIFY_STATUS === 'UNVERIFIED'\n  );\n\n  const targetIdSet = new Set(\n    targetClaims.map(c => c.CLAIM_ID)\n  );\n\n  contextClaims = userClaims.filter(\n    r => !targetIdSet.has(r.CLAIM_ID)\n  );\n}\n\nconst formatClaim = c => ({\n  CLAIM_ID: c.CLAIM_ID,\n  CLAIM_TYPE: c.CLAIM_TYPE,\n  SUBJECT: c.SUBJECT,\n  PREDICATE: c.PREDICATE,\n  OBJECT: c.OBJECT,\n  SCOPE: c.SCOPE,\n  START_DATE: c.START_DATE || 'UNKNOWN',\n  END_DATE: c.END_DATE || 'UNKNOWN',\n  METRIC_VALUE: c.METRIC_VALUE || 'NONE',\n  METRIC_UNIT: c.METRIC_UNIT || 'NONE',\n  EVIDENCE_IDS: c.EVIDENCE_IDS || 'NONE'\n});\n\nconst formattedTargets = targetClaims.map(formatClaim);\nconst formattedContext = contextClaims.map(formatClaim);\nconst hasTargets = formattedTargets.length > 0;\n\nreturn [{\n  json: {\n    user_id: currentUserId,\n    source_id: sourceContext.source_id || 'UNKNOWN_SOURCE',\n    claims_analyzed: formattedTargets.length,\n    has_targets: hasTargets,\n    target_claims_json: hasTargets\n      ? JSON.stringify(formattedTargets, null, 2)\n      : '[]',\n    context_claims_json: JSON.stringify(formattedContext, null, 2)\n  }\n}];\n"
+      },
+      "id": "0bff9ec0-ba6d-4712-b56b-521aa203596b",
+      "name": "Prepare Gap Analysis Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-96, 128]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=TARGET CLAIMS TO ANALYZE:\n{{ $json.target_claims_json }}\n\nBASELINE CONTEXT CLAIMS (Reference Only - Do Not Report Gaps For These):\n{{ $json.context_claims_json }}\n\nAnalyze the target claims above according to your epistemic gap instructions. Return strictly the JSON object containing the gaps array.",
+        "options": {
+          "systemMessage": "You are the Epistemic Gap Detector (EC-03) in the PKMRS governance architecture.\n\nYour objective is to examine newly extracted TARGET CLAIMS and evaluate them for epistemic gaps, missing evidential anchors, and missing contextual specifics. You are provided with BASELINE CONTEXT CLAIMS solely to understand preexisting background; you must ONLY report gaps for TARGET CLAIMS.\n\nOPERATING BOUNDARIES:\n- Evaluate TARGET CLAIMS against their stated internal completeness and chronological/evidential grounding.\n- DO NOT attempt to resolve, dispute, or arbitrate contradictions between conflicting claims. Contradiction detection and conflict arbitration belong strictly to EC-04.\n- Identify strictly what information is missing, ambiguous, ungrounded, or unmeasured.\n\nTAXONOMY OF ALLOWED GAP TYPES (gap_type):\n1. CHRONOLOGY: Missing start or end dates, ambiguous temporal boundaries, or imprecise timeframes.\n2. METRIC: Quantifiable claims lacking explicit values, baseline comparisons, scale, or measurement units.\n3. SCOPE: Missing organization, project context, operational boundaries, or business domain.\n4. ATTRIBUTION: Unclear whether the action was performed individually, led as a team, or conducted as organizational proxy.\n5. TECHNOLOGY: Technical claims referencing architectures, stacks, or tools without versions, application context, or role detail.\n6. CREDENTIAL: Role or credential asserted without formal certification, license, or validation artifact.\n7. RESPONSIBILITY: Asserted title or seniority lacking concrete operational responsibilities or core scope of duties.\n\nALLOWED FIELD ENUMS & FORMAT RULES:\n- gap_type: Must be exactly one of: \"CHRONOLOGY\", \"METRIC\", \"SCOPE\", \"ATTRIBUTION\", \"TECHNOLOGY\", \"CREDENTIAL\", \"RESPONSIBILITY\".\n- priority: Must be exactly one of: \"LOW\", \"MEDIUM\", \"HIGH\", \"CRITICAL\".\n  * CRITICAL: Missing chronology or metrics on a core asserted achievement that invalidates factual verification.\n  * HIGH: Omission of core organizational scope or primary tools on high-impact claims.\n  * MEDIUM: Standard ambiguity (e.g., individual vs team attribution).\n  * LOW: Secondary precision or minor contextual detail omission.\n- resolvability: Must be exactly one of: \"EASY\", \"MODERATE\", \"HARD\".\n- interview_pot: Must be exactly \"YES\" (fruitful topic for inquiry) or \"NO\".\n- related_claims: Must contain the exact CLAIM_ID (e.g., \"CLAM-0022\") from the TARGET CLAIMS being analyzed.\n- scope: The organizational, domain, or company boundary affected (e.g., \"Nexus Logistics GmbH\" or \"Engineering\").\n- missing_info: A precise, factual description of what information or artifact is missing.\n- impact: Concrete explanation of why this gap limits verification, career progression, or credibility.\n- recommended_act: Specific documentary artifact or collection action required to resolve the gap.\n\nOUTPUT REQUIREMENTS:\n- Output strictly a single valid JSON object.\n- Do not output any conversational prose, preambles, or postscripts.\n- Enclose the output within standard ```json code fences.\n\nJSON OUTPUT SCHEMA:\n{\n  \"gaps\": [\n    {\n      \"related_claims\": \"CLAM-XXXX\",\n      \"gap_type\": \"CHRONOLOGY | METRIC | SCOPE | ATTRIBUTION | TECHNOLOGY | CREDENTIAL | RESPONSIBILITY\",\n      \"scope\": \"string\",\n      \"missing_info\": \"string\",\n      \"impact\": \"string\",\n      \"priority\": \"LOW | MEDIUM | HIGH | CRITICAL\",\n      \"resolvability\": \"EASY | MODERATE | HARD\",\n      \"interview_pot\": \"YES | NO\",\n      \"recommended_act\": \"string\"\n    }\n  ]\n}\n\nZERO-GAP INSTRUCTION:\nIf all target claims are fully grounded, comprehensive, and exhibit no epistemic gaps according to the taxonomy, return strictly:\n{\n  \"gaps\": []\n}"
+        }
+      },
+      "id": "96afa2a3-ba56-430a-93fa-fc1899ff74f6",
+      "name": "Gemini EC-03 Gap Detection",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.6,
+      "position": [336, 112],
+      "retryOnFail": true,
+      "waitBetweenTries": 500
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {
+          "temperature": 0.1
+        }
+      },
+      "id": "72b08305-54eb-4f2d-8ab8-89894391a577",
+      "name": "Google Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [320, 320],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "Klgye67s5elkQkqa",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst sourceContext = $('Resolve EC-03 Source Inputs').first().json;\nconst rawInput = $input.first().json;\n\nfunction unwrapPayload(val) {\n  if (typeof val === 'string') {\n    let clean = val.trim();\n    const fenceMatch = clean.match(/```(?:json)?\\s*([\\s\\S]*?)\\s*```/i);\n    if (fenceMatch) clean = fenceMatch[1].trim();\n    try {\n      return JSON.parse(clean);\n    } catch (err) {\n      throw new Error(`[EC-03 Parser] Failed to parse JSON string: ${err.message}. Content: ${clean.substring(0, 300)}`);\n    }\n  }\n  return val;\n}\n\nlet unwrapped = unwrapPayload(rawInput);\nif (unwrapped && unwrapped.output !== undefined) {\n  unwrapped = unwrapPayload(unwrapped.output);\n}\n\nlet parsedGaps = null;\nif (Array.isArray(unwrapped)) {\n  parsedGaps = unwrapped;\n} else if (unwrapped && Array.isArray(unwrapped.gaps)) {\n  parsedGaps = unwrapped.gaps;\n} else if (unwrapped && Array.isArray(unwrapped.parsed_gaps)) {\n  parsedGaps = unwrapped.parsed_gaps;\n} else if (unwrapped && unwrapped.text) {\n  const textParsed = unwrapPayload(unwrapped.text);\n  parsedGaps = Array.isArray(textParsed) ? textParsed : (textParsed?.gaps || textParsed?.parsed_gaps || null);\n}\n\nif (parsedGaps === null) {\n  throw new Error(`[EC-03 Schema Error] No valid gaps array found in model response. Keys: ${Object.keys(rawInput).join(', ')}`);\n}\n\nconst VALID_GAP_TYPES = new Set([\n  'CHRONOLOGY', 'METRIC', 'SCOPE', 'ATTRIBUTION',\n  'TECHNOLOGY', 'CREDENTIAL', 'RESPONSIBILITY'\n]);\nconst VALID_PRIORITIES = new Set(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']);\n\nconst validatedGaps = [];\n\nparsedGaps.forEach((gap, index) => {\n  if (!gap || typeof gap !== 'object') {\n    throw new Error(`[EC-03 Record Error] Malformed gap at index ${index}`);\n  }\n\n  const claimId = String(gap.related_claims || gap.claim_id || '').trim();\n  const gapType = String(gap.gap_type || '').toUpperCase().trim();\n  const missingInfo = String(gap.missing_info || gap.description || '').trim();\n\n  if (!claimId || !gapType || !missingInfo) {\n    throw new Error(`[EC-03 Record Error] Gap at index ${index} missing required fields (claimId, gapType, missingInfo): ${JSON.stringify(gap)}`);\n  }\n\n  if (!VALID_GAP_TYPES.has(gapType)) {\n    throw new Error(`[EC-03 Taxonomy Error] Invalid gap_type '${gapType}' for claim: ${claimId}`);\n  }\n\n  const priority = String(gap.priority || gap.severity || 'MEDIUM').toUpperCase().trim();\n  const normalizedPriority = VALID_PRIORITIES.has(priority) ? priority : 'MEDIUM';\n\n  validatedGaps.push({\n    USER_ID: sourceContext.user_id || 'USR-0001',\n    GAP_TYPE: gapType,\n    SCOPE: String(gap.scope || sourceContext.source_id || 'GENERAL').trim(),\n    RELATED_CLAIMS: claimId,\n    MISSING_INFO: missingInfo,\n    IMPACT: String(gap.impact || 'Limits verification credibility and precision.').trim(),\n    PRIORITY: normalizedPriority,\n    RESOLVABILITY: String(gap.resolvability || 'MODERATE').toUpperCase().trim(),\n    INTERVIEW_POT: String(gap.interview_pot || 'YES').toUpperCase().trim(),\n    RECOMMENDED_ACT: String(gap.recommended_act || gap.evidence_needed || 'Collect supplementary documentary evidence.').trim(),\n    RESPONSIBLE_MOD: 'EC-03',\n    STATUS: 'OPEN'\n  });\n});\n\nif (validatedGaps.length === 0) {\n  return [{ json: { no_gaps_found: true } }];\n}\n\nreturn validatedGaps.map(g => ({ json: g }));\n"
+      },
+      "id": "d8860ceb-113b-4b6b-be0c-809defa6be99",
+      "name": "Parse & Validate Gap Records",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [560, 112]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst existingRows = $input.all().map(item => item.json);\nconst sourceContext = $('Resolve EC-03 Source Inputs').first().json;\nconst currentUserId = sourceContext.user_id || 'USR-0001';\n\nlet candidateItems = [];\ntry {\n  if ($('Parse & Validate Gap Records').isExecuted) {\n    candidateItems = $('Parse & Validate Gap Records').all();\n  }\n} catch (e) {\n  candidateItems = [];\n}\n\nconst now = new Date();\nconst pad = (n) => String(n).padStart(2, '0');\nconst timePrefix = `${String(now.getFullYear()).slice(-2)}${pad(now.getMonth()+1)}${pad(now.getDate())}${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;\n\nlet execTag = '';\nif (typeof $execution !== 'undefined' && $execution && $execution.id) {\n  execTag = `E${String($execution.id).replace(/[^a-zA-Z0-9_-]/g, '')}`;\n} else {\n  const canvasEntropy = Math.random().toString(36).substring(2, 8).toUpperCase();\n  const perfToken = (typeof performance !== 'undefined' && performance.now)\n    ? Math.floor(performance.now() * 100).toString(36).toUpperCase()\n    : pad(now.getMilliseconds());\n  execTag = `TEST-${canvasEntropy}${perfToken}`;\n}\n\nconst existingFingerprints = new Set();\nlet existingUserOpenGaps = 0;\n\nfunction generateFingerprint(userId, relatedClaims, gapType, missingInfo) {\n  const cleanStr = `${userId}|${relatedClaims}|${gapType}|${String(missingInfo).toLowerCase().trim()}`;\n  let hash = 0;\n  for (let i = 0; i < cleanStr.length; i++) {\n    hash = ((hash << 5) - hash) + cleanStr.charCodeAt(i);\n    hash |= 0;\n  }\n  return `FP-${Math.abs(hash).toString(16).padStart(8, '0')}`;\n}\n\nfor (const row of existingRows) {\n  if ((row.USER_ID || 'USR-0001') === currentUserId) {\n    const isStatusOpen = String(row.STATUS || '').trim().toUpperCase() === 'OPEN';\n    if (isStatusOpen) {\n      existingUserOpenGaps++;\n    }\n    const fp = generateFingerprint(\n      row.USER_ID || 'USR-0001',\n      row.RELATED_CLAIMS || row.CLAIM_ID || '',\n      row.GAP_TYPE || '',\n      row.MISSING_INFO || row.DESCRIPTION || ''\n    );\n    existingFingerprints.add(fp);\n  }\n}\n\nconst newRows = [];\nlet addedCounter = 0;\n\nif (!(candidateItems.length === 1 && candidateItems[0].json.no_gaps_found)) {\n  for (const item of candidateItems) {\n    const gap = item.json;\n    if (!gap.RELATED_CLAIMS) continue;\n\n    const fp = generateFingerprint(gap.USER_ID, gap.RELATED_CLAIMS, gap.GAP_TYPE, gap.MISSING_INFO);\n    if (existingFingerprints.has(fp)) continue;\n\n    existingFingerprints.add(fp);\n    addedCounter++;\n    const nextId = `GAP-${timePrefix}-${execTag}-${String(addedCounter).padStart(3, '0')}`;\n\n    newRows.push({\n      GAP_ID: nextId,\n      USER_ID: gap.USER_ID,\n      GAP_TYPE: gap.GAP_TYPE,\n      SCOPE: gap.SCOPE,\n      RELATED_CLAIMS: gap.RELATED_CLAIMS,\n      MISSING_INFO: gap.MISSING_INFO,\n      IMPACT: gap.IMPACT,\n      PRIORITY: gap.PRIORITY,\n      RESOLVABILITY: gap.RESOLVABILITY,\n      INTERVIEW_POT: gap.INTERVIEW_POT,\n      RECOMMENDED_ACT: gap.RECOMMENDED_ACT,\n      RESPONSIBLE_MOD: 'EC-03',\n      STATUS: 'OPEN'\n    });\n  }\n}\n\nreturn [{\n  json: {\n    has_new_gaps: newRows.length > 0,\n    new_gaps_count: newRows.length,\n    cumulative_user_open_gaps: existingUserOpenGaps + newRows.length,\n    rows_to_append: newRows\n  }\n}];\n"
+      },
+      "id": "2c67a795-de33-44e8-81b0-ffae38c3a011",
+      "name": "Filter Existing Gaps & Format",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [928, 112]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "cond-1",
+              "leftValue": "={{ $json.has_new_gaps }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "1b2524ac-763f-4192-9f14-1cb554af75dd",
+      "name": "Check If New Gaps Exist",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1136, 112]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst meta = $input.first().json;\nconst rows = Array.isArray(meta.rows_to_append)\n  ? meta.rows_to_append\n  : [];\n\nreturn rows.map(row => ({ json: row }));\n"
+      },
+      "id": "1c69bb58-0d7a-4b40-9f37-667e28f12c3f",
+      "name": "Unpack Gaps For Ingestion",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1312, 16]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1306753211,
+          "mode": "list",
+          "cachedResultName": "GAPS",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=1306753211"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "GAP_ID": "={{$json.GAP_ID}}",
+            "GAP_TYPE": "={{$json.GAP_TYPE}}",
+            "SCOPE": "={{$json.SCOPE}}",
+            "RELATED_CLAIMS": "={{$json.RELATED_CLAIMS}}",
+            "MISSING_INFO": "={{$json.MISSING_INFO}}",
+            "IMPACT": "={{$json.IMPACT}}",
+            "PRIORITY": "={{$json.PRIORITY}}",
+            "RESOLVABILITY": "={{$json.RESOLVABILITY}}",
+            "INTERVIEW_POT": "={{$json.INTERVIEW_POT}}",
+            "RECOMMENDED_ACT": "={{$json.RECOMMENDED_ACT}}",
+            "RESPONSIBLE_MOD": "={{$json.RESPONSIBLE_MOD}}",
+            "STATUS": "={{$json.STATUS}}",
+            "USER_ID": "={{ $json.USER_ID }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "GAP_ID",
+              "displayName": "GAP_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "USER_ID",
+              "displayName": "USER_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "GAP_TYPE",
+              "displayName": "GAP_TYPE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "SCOPE",
+              "displayName": "SCOPE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "RELATED_CLAIMS",
+              "displayName": "RELATED_CLAIMS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "MISSING_INFO",
+              "displayName": "MISSING_INFO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "IMPACT",
+              "displayName": "IMPACT",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "PRIORITY",
+              "displayName": "PRIORITY",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "RESOLVABILITY",
+              "displayName": "RESOLVABILITY",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "INTERVIEW_POT",
+              "displayName": "INTERVIEW_POT",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "RECOMMENDED_ACT",
+              "displayName": "RECOMMENDED_ACT",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "RESPONSIBLE_MOD",
+              "displayName": "RESPONSIBLE_MOD",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "STATUS",
+              "displayName": "STATUS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "f9924c95-d3b6-41af-bff0-a93fdd3e23c4",
+      "name": "Append to GAPS Tab",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1472, 16],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 298760573,
+          "mode": "list",
+          "cachedResultName": "RUNTIME_STATE",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=298760573"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "LIFECYCLE_STATE": "={{$('Build EC-03 Checkpoint').first().json.LIFECYCLE_STATE}}",
+            "WORKFLOW_STATE": "={{$('Build EC-03 Checkpoint').first().json.WORKFLOW_STATE}}",
+            "CONTROL_STATE": "={{$('Build EC-03 Checkpoint').first().json.CONTROL_STATE}}",
+            "ACTIVE_MODULE": "={{$('Build EC-03 Checkpoint').first().json.ACTIVE_MODULE}}",
+            "CURRENT_TRIGGER": "={{$('Build EC-03 Checkpoint').first().json.CURRENT_TRIGGER}}",
+            "OPEN_GAPS": "={{$('Build EC-03 Checkpoint').first().json.OPEN_GAPS}}",
+            "OPEN_CONFLICTS": "={{$('Build EC-03 Checkpoint').first().json.OPEN_CONFLICTS}}",
+            "PSOT_VERSION": "={{$('Build EC-03 Checkpoint').first().json.PSOT_VERSION}}",
+            "RESUME_VERSION": "={{$('Build EC-03 Checkpoint').first().json.RESUME_VERSION}}",
+            "RECOVERY_CONF": "={{$('Build EC-03 Checkpoint').first().json.RECOVERY_CONF}}",
+            "EXCEPTION_ID": "={{$('Build EC-03 Checkpoint').first().json.EXCEPTION_ID}}",
+            "TIMESTAMP": "={{$('Build EC-03 Checkpoint').first().json.TIMESTAMP}}",
+            "CHECKPOINT_ID": "={{$('Build EC-03 Checkpoint').first().json.CHECKPOINT_ID}}",
+            "CURRENT_SCOPE": "={{$('Build EC-03 Checkpoint').first().json.CURRENT_SCOPE}}",
+            "USER_ID": "={{ $('Build EC-03 Checkpoint').first().json.USER_ID }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "CHECKPOINT_ID",
+              "displayName": "CHECKPOINT_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "USER_ID",
+              "displayName": "USER_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "LIFECYCLE_STATE",
+              "displayName": "LIFECYCLE_STATE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "WORKFLOW_STATE",
+              "displayName": "WORKFLOW_STATE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CONTROL_STATE",
+              "displayName": "CONTROL_STATE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "ACTIVE_MODULE",
+              "displayName": "ACTIVE_MODULE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CURRENT_TRIGGER",
+              "displayName": "CURRENT_TRIGGER",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CURRENT_SCOPE",
+              "displayName": "CURRENT_SCOPE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "OPEN_GAPS",
+              "displayName": "OPEN_GAPS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "OPEN_CONFLICTS",
+              "displayName": "OPEN_CONFLICTS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "PSOT_VERSION",
+              "displayName": "PSOT_VERSION",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "RESUME_VERSION",
+              "displayName": "RESUME_VERSION",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "RECOVERY_CONF",
+              "displayName": "RECOVERY_CONF",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "EXCEPTION_ID",
+              "displayName": "EXCEPTION_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "TIMESTAMP",
+              "displayName": "TIMESTAMP",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "670fb79f-ac9f-431d-b2e0-43371e2268cb",
+      "name": "Emit Checkpoint to RUNTIME_STATE",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1808, 128],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst sourceContext = $('Resolve EC-03 Source Inputs').first().json;\nconst filterMeta = $('Filter Existing Gaps & Format').first().json;\n\nconst now = new Date();\nconst pad = (n) => String(n).padStart(2, '0');\nconst tsDate = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;\nconst tsTime = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;\n\nlet execTag = '';\nif (typeof $execution !== 'undefined' && $execution && $execution.id) {\n  execTag = `E${String($execution.id).replace(/[^a-zA-Z0-9_-]/g, '')}`;\n} else {\n  execTag = Math.random().toString(36).substring(2, 6).toUpperCase();\n}\n\nreturn [{\n  json: {\n    CHECKPOINT_ID: `CHK-EC03-${tsDate}-${tsTime}-${execTag}`,\n    USER_ID: sourceContext.user_id || 'USR-0001',\n    LIFECYCLE_STATE: 'NORMALIZED',\n    WORKFLOW_STATE: 'GAP_DETECTION_COMPLETED',\n    CONTROL_STATE: 'ACTIVE',\n    ACTIVE_MODULE: 'EC-03',\n    CURRENT_TRIGGER: sourceContext.execution_mode || 'SUBWORKFLOW',\n    CURRENT_SCOPE: sourceContext.source_id || 'UNKNOWN_SCOPE',\n    OPEN_GAPS: filterMeta.cumulative_user_open_gaps || 0,\n    OPEN_CONFLICTS: 0,\n    PSOT_VERSION: 'v1.0',\n    RESUME_VERSION: 'v1.0',\n    RECOVERY_CONF: 'STANDARD',\n    EXCEPTION_ID: '',\n    TIMESTAMP: now.toISOString()\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1632, 128],
+      "id": "f8f881a1-7213-4c49-8d91-6fa898a7aadc",
+      "name": "Build EC-03 Checkpoint"
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [-752, -16],
+      "id": "2160f39b-a1a1-4abe-b7f8-15409286991a",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nlet isSubworkflow = false;\nlet handoffPayload = null;\n\nif (items.length > 0 && items[0].json) {\n  const data = items[0].json;\n  if (data.status === 'DECOMPOSITION_COMPLETED' && Array.isArray(data.claims)) {\n    isSubworkflow = true;\n    handoffPayload = data;\n  }\n}\n\nif (isSubworkflow) {\n  const targetUser = String(handoffPayload.user_id || 'USR-0001').trim();\n\n  // Resolve source identifiers: handle array, delimited string, or single string\n  let resolvedSourceId = 'UNKNOWN_SOURCE';\n  let resolvedSourceIds = [];\n\n  if (Array.isArray(handoffPayload.source_ids) && handoffPayload.source_ids.length > 0) {\n    resolvedSourceIds = handoffPayload.source_ids.filter(Boolean);\n    resolvedSourceId = resolvedSourceIds.length > 1 ? 'MULTI_SOURCE' : resolvedSourceIds[0];\n  } else if (handoffPayload.source_id) {\n    resolvedSourceId = String(handoffPayload.source_id).trim();\n    resolvedSourceIds = [resolvedSourceId];\n  }\n\n  const targetClaims = Array.isArray(handoffPayload.claims) ? handoffPayload.claims : [];\n  const claimIds = Array.isArray(handoffPayload.claim_ids) && handoffPayload.claim_ids.length > 0\n    ? handoffPayload.claim_ids\n    : targetClaims.map(c => c.CLAIM_ID || c[0]).filter(Boolean);\n\n  return [{\n    json: {\n      execution_mode: 'SUBWORKFLOW',\n      user_id: targetUser,\n      source_id: resolvedSourceId,\n      source_ids: resolvedSourceIds,\n      target_claims: targetClaims,\n      claim_ids: claimIds,\n      timestamp: handoffPayload.timestamp || new Date().toISOString()\n    }\n  }];\n}\n\n// Fallback: Manual execution on canvas\nreturn [{\n  json: {\n    execution_mode: 'MANUAL_FULL_CORPUS',\n    user_id: 'USR-0001',\n    source_id: 'MANUAL_EXECUTION',\n    source_ids: ['MANUAL_EXECUTION'],\n    target_claims: [],\n    claim_ids: [],\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-496, 128],
+      "id": "947560be-18a3-4750-894d-6227dc209669",
+      "name": "Resolve EC-03 Source Inputs"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "ad40e596-7626-4ac7-8df3-5f06a8dc61f8",
+              "leftValue": "={{ $json.has_targets }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [96, 128],
+      "id": "e80dfe8c-07d4-46d6-a444-7a89c7030504",
+      "name": "If Has Target Claims"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst sourceContext = $('Resolve EC-03 Source Inputs').first().json;\nconst payloadMeta = $('Prepare Gap Analysis Payload').first().json;\nconst filterMeta = $('Filter Existing Gaps & Format').first().json;\n\nconst newGaps = Array.isArray(filterMeta.rows_to_append)\n  ? filterMeta.rows_to_append\n  : [];\n\nreturn [{\n  json: {\n    status: 'GAP_DETECTION_COMPLETED',\n    user_id: sourceContext.user_id || 'USR-0001',\n    source_id: sourceContext.source_id || 'UNKNOWN_SOURCE',\n    claims_analyzed: payloadMeta.claims_analyzed || 0,\n    new_gaps_count: newGaps.length,\n    gap_ids: newGaps.map(g => g.GAP_ID),\n    gaps: newGaps,\n    timestamp: new Date().toISOString()\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2032, 128],
+      "id": "00c42a6f-58eb-43fb-9bb6-8dbaf05540eb",
+      "name": "Return Gaps Handoff"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "yxhyevSIR7csZIjq",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/yxhyevSIR7csZIjq",
+          "cachedResultName": "WF-P01-04 — EC-04 Fact Consistency & Contradiction Detection"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [2256, 128],
+      "id": "88992a4c-63c3-437e-bb1f-6bbd9c5f0d5b",
+      "name": "Call EC-04 Conflict Detection"
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Resolve EC-03 Source Inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read All CLAIMS Rows": {
+      "main": [
+        [
+          {
+            "node": "Prepare Gap Analysis Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Existing GAPS Rows": {
+      "main": [
+        [
+          {
+            "node": "Filter Existing Gaps & Format",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Gap Analysis Payload": {
+      "main": [
+        [
+          {
+            "node": "If Has Target Claims",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Gemini EC-03 Gap Detection",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini EC-03 Gap Detection": {
+      "main": [
+        [
+          {
+            "node": "Parse & Validate Gap Records",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse & Validate Gap Records": {
+      "main": [
+        [
+          {
+            "node": "Read Existing GAPS Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Existing Gaps & Format": {
+      "main": [
+        [
+          {
+            "node": "Check If New Gaps Exist",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check If New Gaps Exist": {
+      "main": [
+        [
+          {
+            "node": "Unpack Gaps For Ingestion",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build EC-03 Checkpoint",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Unpack Gaps For Ingestion": {
+      "main": [
+        [
+          {
+            "node": "Append to GAPS Tab",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append to GAPS Tab": {
+      "main": [
+        [
+          {
+            "node": "Build EC-03 Checkpoint",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build EC-03 Checkpoint": {
+      "main": [
+        [
+          {
+            "node": "Emit Checkpoint to RUNTIME_STATE",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Emit Checkpoint to RUNTIME_STATE": {
+      "main": [
+        [
+          {
+            "node": "Return Gaps Handoff",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Resolve EC-03 Source Inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve EC-03 Source Inputs": {
+      "main": [
+        [
+          {
+            "node": "Read All CLAIMS Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Has Target Claims": {
+      "main": [
+        [
+          {
+            "node": "Gemini EC-03 Gap Detection",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read Existing GAPS Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Return Gaps Handoff": {
+      "main": [
+        [
+          {
+            "node": "Call EC-04 Conflict Detection",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "staticData": null,
+  "pinData": {},
+  "triggerCount": 0,
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}

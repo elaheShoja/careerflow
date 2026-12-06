@@ -1,0 +1,1522 @@
+{
+  "name": "WF-P01-01 — Intake Watcher & Document Stager",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "dc94045b-2110-4e58-a454-c518197360f8",
+      "name": "When clicking ‘Test workflow’",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [-1088, 128]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "0b082cf2-11f1-4b9c-9e5e-853e35dfc6f4",
+              "name": "USER_ID",
+              "value": "USR-0001",
+              "type": "string"
+            },
+            {
+              "id": "c757004d-d370-44b8-b390-b342ea0e00d6",
+              "name": "FOLDER_ID_INTAKE",
+              "value": "REPLACE_WITH_DRIVE_FOLDER_STORE_1_INTAKE",
+              "type": "string"
+            },
+            {
+              "id": "4b1bf81c-6147-4d06-923b-5b944177a311",
+              "name": "FOLDER_ID_ARCHIVE",
+              "value": "REPLACE_WITH_DRIVE_FOLDER_STORE_1_ARCHIVE",
+              "type": "string"
+            },
+            {
+              "id": "84c81c8a-f7d4-4e2e-a182-dbce65b0b928",
+              "name": "FOLDER_ID_WORKING",
+              "value": "REPLACE_WITH_DRIVE_FOLDER_STORE_2_WORKING",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d8b1cb4f-483f-4ea1-b1a7-fac70e4013d4",
+      "name": "Set Folder & User Context",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [-912, 128]
+    },
+    {
+      "parameters": {
+        "resource": "fileFolder",
+        "searchMethod": "query",
+        "queryString": "={{ \"'\" + $('Resolve Context').first().json.FOLDER_ID_INTAKE + \"' in parents and trashed = false\" }}",
+        "returnAll": true,
+        "filter": {},
+        "options": {}
+      },
+      "id": "aaae48e3-0116-4678-9f66-8b309300e5df",
+      "name": "Search Files in Store_1_Intake",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [-480, 128],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_DRIVE_CREDENTIAL_ID",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "a1b2c3d4-e5f6-4a5b-8c9d-0123456789ab",
+              "leftValue": "={{ $json.id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "1ba557da-8bcf-4d7e-94b6-a6275bfc5111",
+      "name": "Are Files Present?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [-240, 128]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{\n  json: {\n    status: 'NO_FILES_PENDING',\n    user_id: $('Resolve Context').first().json.USER_ID,\n    sources_detected: 0,\n    extracted_sources: [],\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "254e1f22-03e0-4680-a7d7-02bf41f5b264",
+      "name": "Return Empty Intake Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [0, 288]
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $json.id }}",
+          "mode": "id"
+        },
+        "options": {
+          "binaryPropertyName": "data"
+        }
+      },
+      "id": "f6ba0f4a-ce17-4849-93f2-ab49cea07680",
+      "name": "Download File Binary",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [0, 0],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_DRIVE_CREDENTIAL_ID",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst items = $input.all();\nconst userContext = $('Resolve Context').first().json;\nconst userId = userContext.USER_ID || 'USR-0001';\n\nreturn items.map((item) => {\n  const fileMeta = item.json;\n  return {\n    json: {\n      file_id: fileMeta.id,\n      file_name: fileMeta.name,\n      mime_type: fileMeta.mimeType,\n      user_id: userId\n    },\n    binary: item.binary\n  };\n});\n"
+      },
+      "id": "28997d96-8d2e-478d-8086-7d0a6a8652a0",
+      "name": "Prepare Sub-Workflow Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [240, 0]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_N8N_SUBWORKFLOW_ID_WF_P01_01B",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/REPLACE_WITH_N8N_SUBWORKFLOW_ID_WF_P01_01B",
+          "cachedResultName": "WF-P01-01b — Source File Extraction & Parsing Worker"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "0cc96030-719f-437b-afac-b41ca6c5cc14",
+      "name": "Execute Source File Extraction Sub-Workflow",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "position": [704, 128]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst validatedOutputs = [];\n\nfor (const item of items) {\n  const json = item.json;\n  const charCount = Number(json.char_count || 0);\n  const isValid = Boolean(json.is_valid && charCount > 20);\n\n  validatedOutputs.push({\n    json: {\n      ...json,\n      intake_status: isValid ? 'EXTRACTION_SUCCESS' : 'EXTRACTION_FAILED',\n      processed_at: new Date().toISOString()\n    }\n  });\n}\n\nreturn validatedOutputs;"
+      },
+      "id": "4a29b365-ec7f-4548-ae33-534f425bcc34",
+      "name": "Validate Sub-Workflow Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [928, -16]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [464, 0],
+      "id": "5f27b0ba-afc7-48c8-891e-ee36f57c38f8",
+      "name": "Loop Over Items"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "ba18aac9-2852-4d08-82a4-859b9f78cfb1",
+              "leftValue": "={{ $json.intake_status }}",
+              "rightValue": "EXTRACTION_SUCCESS",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            },
+            {
+              "id": "c5858695-5f76-4b6b-9951-819040f7293f",
+              "leftValue": "={{ $json.is_valid }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [752, 384],
+      "id": "f9dd0355-3ca8-4b4e-b02b-3e590ed5d9a1",
+      "name": "Filter Valid Extractions"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 298383468,
+          "mode": "list",
+          "cachedResultName": "SOURCES",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=298383468"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [960, 368],
+      "id": "0d6bd648-2c1f-434a-8888-209a30fd0afd",
+      "name": "Fetch Existing SOURCES",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const validatedItems = $('Filter Valid Extractions').all();\nconst existingSources = $('Fetch Existing SOURCES').all();\n\n// Determine next sequential integer ID\nlet maxSeq = 1;\nfor (const row of existingSources) {\n  const sid = row.json.SOURCE_ID;\n  if (sid) {\n    const match = String(sid).match(/\\d+/);\n    if (match) {\n      const num = parseInt(match[0], 10);\n      if (num > maxSeq) maxSeq = num;\n    }\n  }\n}\n\nconst nowIso = new Date().toISOString();\nconst results = [];\n\nfor (let i = 0; i < validatedItems.length; i++) {\n  const item = validatedItems[i].json;\n  maxSeq += 1;\n  const seqFormatted = String(maxSeq).padStart(4, '0');\n  const sourceId = `SRCE-${seqFormatted}`;\n\n  // 18 physical columns matching SOURCES sheet exactly\n  const sheetRecord = {\n    SOURCE_ID: sourceId,\n    USER_ID: 'USR-0001',\n    SOURCE_TYPE: 'DOCUMENT',\n    SOURCE_SUBTYPE: item.source_subtype || 'DOCUMENT',\n    TITLE: item.file_name,\n    ORIGIN: 'GOOGLE_DRIVE',\n    ISSUER_AUTHOR: 'USER_PROVIDED',\n    DATE_OF_ISSUE: '',\n    DATE_PRECISION: 'UNKNOWN',\n    LOCATION_REFERENCE: item.file_id,\n    LANGUAGE: 'English',\n    FORMAT: item.mime_type.includes('pdf') ? 'PDF' : item.mime_type.includes('word') ? 'DOCX' : 'TEXT',\n    VERSION: '1',\n    STATUS: 'REGISTERED',\n    RELIABILITY_AUTH: 'PRIMARY',\n    RELIABILITY_DIR: 'DIRECT',\n    ADDED_DATE: nowIso,\n    NOTES: `Extracted via P01 Intake Pipeline; SHA-256: ${item.sha256_hash}`\n  };\n\n  results.push({\n    json: {\n      ...sheetRecord,\n      original_file_id: item.file_id,\n      extracted_text: item.extracted_text,\n      store_2_file_name: `${sourceId}_extracted.txt`\n    }\n  });\n}\n\nreturn results;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1184, 368],
+      "id": "626b2fbb-321c-4843-ae3f-940cae5044dd",
+      "name": "Prepare SOURCES Records"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 298383468,
+          "mode": "list",
+          "cachedResultName": "SOURCES",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=298383468"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "SOURCE_ID": "={{ $json.SOURCE_ID }}",
+            "USER_ID": "={{ $json.USER_ID }}",
+            "SOURCE_TYPE": "={{ $json.SOURCE_TYPE }}",
+            "SOURCE_SUBTYPE": "={{ $json.SOURCE_SUBTYPE }}",
+            "TITLE": "={{ $json.TITLE }}",
+            "ORIGIN": "={{ $json.ORIGIN }}",
+            "ISSUER_AUTHOR": "={{ $json.ISSUER_AUTHOR }}",
+            "DATE_OF_ISSUE": "={{ $json.DATE_OF_ISSUE }}",
+            "DATE_PRECISION": "={{ $json.DATE_PRECISION }}",
+            "LOCATION_REFERENCE": "={{ $json.LOCATION_REFERENCE }}",
+            "LANGUAGE": "={{ $json.LANGUAGE }}",
+            "VERSION": "={{ $json.VERSION }}",
+            "FORMAT": "={{ $json.FORMAT }}",
+            "STATUS": "={{ $json.STATUS }}",
+            "RELIABILITY_AUTH": "={{ $json.RELIABILITY_AUTH }}",
+            "RELIABILITY_DIR": "={{ $json.RELIABILITY_DIR }}",
+            "ADDED_DATE": "={{ $json.ADDED_DATE }}",
+            "NOTES": "={{ $json.NOTES }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "SOURCE_ID",
+              "displayName": "SOURCE_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "USER_ID",
+              "displayName": "USER_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "SOURCE_TYPE",
+              "displayName": "SOURCE_TYPE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "SOURCE_SUBTYPE",
+              "displayName": "SOURCE_SUBTYPE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "TITLE",
+              "displayName": "TITLE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "ORIGIN",
+              "displayName": "ORIGIN",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "ISSUER_AUTHOR",
+              "displayName": "ISSUER_AUTHOR",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "DATE_OF_ISSUE",
+              "displayName": "DATE_OF_ISSUE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "DATE_PRECISION",
+              "displayName": "DATE_PRECISION",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "LOCATION_REFERENCE",
+              "displayName": "LOCATION_REFERENCE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "LANGUAGE",
+              "displayName": "LANGUAGE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "FORMAT",
+              "displayName": "FORMAT",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "VERSION",
+              "displayName": "VERSION",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "STATUS",
+              "displayName": "STATUS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "RELIABILITY_AUTH",
+              "displayName": "RELIABILITY_AUTH",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "RELIABILITY_DIR",
+              "displayName": "RELIABILITY_DIR",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "ADDED_DATE",
+              "displayName": "ADDED_DATE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "NOTES",
+              "displayName": "NOTES",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [1392, 368],
+      "id": "79fcfbeb-d487-4977-8e72-73f2faf233ff",
+      "name": "Append to SOURCES",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "createFromText",
+        "content": "={{ $json.extracted_text }}",
+        "name": "={{ $json.store_2_file_name }}",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "={{ $('Resolve Context').first().json.FOLDER_ID_WORKING }}",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [-896, 576],
+      "id": "34b628a4-4e75-4190-a124-69f148b7df9f",
+      "name": "Save Text to Store_2",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_DRIVE_CREDENTIAL_ID",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "move",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $('Prepare SOURCES Records').all()[$itemIndex].json.original_file_id }}",
+          "mode": "id"
+        },
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "={{ $('Resolve Context').first().json.FOLDER_ID_ARCHIVE }}",
+          "mode": "id"
+        }
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [-736, 576],
+      "id": "22664ac8-58a1-40a5-a214-3f998289dafd",
+      "name": "Move File to Store_1_Archive",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_DRIVE_CREDENTIAL_ID",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const preparedRecords = $('Prepare SOURCES Records').all().map(i => i.json);\nconst segOutput = $('Segment & Generate EVIDENCE Records').first().json;\nconst allEvidence = segOutput.evidence_records || [];\nconst evidenceMap = segOutput.source_evidence_map || {};\n\nconst registeredSources = preparedRecords.map(data => {\n  const sourceId = data.SOURCE_ID;\n  const boundEvidenceIds = evidenceMap[sourceId] || [];\n  const boundEvidenceItems = allEvidence.filter(e => e.SOURCE_ID === sourceId);\n\n  return {\n    SOURCE_ID: sourceId,\n    USER_ID: data.USER_ID || 'USR-0001',\n    STATUS: data.STATUS,\n    TITLE: data.TITLE,\n    SOURCE_SUBTYPE: data.SOURCE_SUBTYPE,\n    FORMAT: data.FORMAT,\n    LOCATION_REFERENCE: data.original_file_id || data.LOCATION_REFERENCE,\n    STORE_2_FILE_NAME: data.store_2_file_name,\n    extracted_text: data.extracted_text,\n    evidence_ids: boundEvidenceIds,\n    evidence_items: boundEvidenceItems\n  };\n});\n\nreturn [{\n  json: {\n    status: 'INGESTION_COMPLETED',\n    user_id: registeredSources.length > 0 ? registeredSources[0].USER_ID : 'USR-0001',\n    count: registeredSources.length,\n    total_evidence_generated: allEvidence.length,\n    registered_sources: registeredSources,\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [336, 576],
+      "id": "9c05df18-fbd1-4233-977a-dbcf730e8cda",
+      "name": "Return Registered Sources Handoff"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "WLijwWxglXfKD5zZ",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/WLijwWxglXfKD5zZ",
+          "cachedResultName": "WF-P01-02 — EC-02 Normalization & Claim Construction"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [528, 576],
+      "id": "3fba90ce-d9da-487f-a064-8eaf704cde58",
+      "name": "Call EC-02 Claim Decomposition"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 130139404,
+          "mode": "list",
+          "cachedResultName": "EVIDENCE",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=130139404"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [-560, 576],
+      "id": "f95f534c-f159-431c-96e1-ad61d5644f82",
+      "name": "Fetch Existing EVIDENCE",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const preparedSources = $('Prepare SOURCES Records').all().map(i => i.json);\nconst existingEvidenceRows = $('Fetch Existing EVIDENCE').all();\n\n// 1. Determine global high-water mark for EVDS-XXXX IDs\nlet maxEvdsNum = 0;\nfor (const row of existingEvidenceRows) {\n  const rJson = row.json;\n  const evId = rJson.EVIDENCE_ID || rJson[0] || '';\n  const match = String(evId).match(/^EVDS-(\\d{4})$/);\n  if (match) {\n    const num = parseInt(match[1], 10);\n    if (num > maxEvdsNum) maxEvdsNum = num;\n  }\n}\n\nconst nowIso = new Date().toISOString();\nconst evidenceRecords = [];\nconst sourceEvidenceMap = new Map();\n\n// 2. Strict Administrative & Third-Party Noise Patterns (Suppression List)\nconst NOISE_PATTERNS = [\n  /Official German Translator/i,\n  /مترجم رسمی/i,\n  /قوه\\s*قضائیه/i,\n  /License No\\.?\\s*765/i,\n  /شماره\\s*پروانه\\s*:\\s*۷۶۵/i,\n  /HAMID\\s*REZA\\s*ESLAMI/i,\n  /حمیدرضا\\s*اسلامی/i,\n  /hamidreza_eslami/i,\n  /هزینه\\s*تمبر/i,\n  /ریال\\s*بابت/i,\n  /Consular fee/i,\n  /Entwertete Gebührenmarke/i,\n  /Gesehen zur Legalisation/i,\n  /The authenticity of the seal.*is certified without/i,\n  /صرفا اصالت.*بدون توجه به مندرجات/i,\n  /اداره کل اسناد و امور مترجمین رسمی/i,\n  /Kopie entspricht Original/i\n];\n\nfunction isAdministrativeNoise(text) {\n  if (!text || text.length < 20) return true;\n  return NOISE_PATTERNS.some(pattern => pattern.test(text));\n}\n\n// 3. Domain Term Normalization Mapping (German/Persian -> English)\nfunction normalizeToEnglish(text, subtype) {\n  let clean = text;\n\n  // Common German qualification & transcript terms\n  clean = clean\n    .replace(/\\bTechnisches und berufliches Institut für Frauen in Birdjand\\b/gi, 'Technical and Vocational Institute for Women in Birjand')\n    .replace(/\\bUniversität Khayam\\b/gi, 'Khayyam University')\n    .replace(/\\bAbschlusszeugnis über Obermaturastudium\\b/gi, 'Certificate of Completion of Post-Secondary Associate Studies (Obermatura)')\n    .replace(/\\bAbschlusszeugnis über diskontinuierlichen Bachelorstudium\\b/gi, 'Degree Certificate of Discontinuous Bachelor Studies')\n    .replace(/\\bComputerwissenschaft-Computer-Software\\b/gi, 'Computer Science - Computer Software')\n    .replace(/\\bTechnologieingenieurwesen - Computer-Hardware\\b/gi, 'Computer Hardware Engineering Technology')\n    .replace(/\\bNotenaufstellung der Studentin\\b/gi, 'Student Academic Transcript')\n    .replace(/\\bGesamtdurchschnittsnote\\b/gi, 'Cumulative Grade Point Average (CGPA)')\n    .replace(/\\bAbschlussdatum\\b/gi, 'Graduation Date')\n    .replace(/\\bGeburtsdatum\\b/gi, 'Date of Birth')\n    .replace(/\\bGeburtsort\\b/gi, 'Place of Birth')\n    .replace(/\\bMatrikel-Nr\\b/gi, 'Student ID')\n    .replace(/\\bLehrveranstaltung\\b/gi, 'Course / Subject')\n    .replace(/\\bAnzahl der Einheiten\\b/gi, 'Credits / Units')\n    .replace(/\\bBestandene Einheiten\\b/gi, 'Passed Credits')\n    .replace(/\\bGewählte Einheiten\\b/gi, 'Selected Credits')\n    .replace(/\\bSommersemester\\b/gi, 'Summer Semester')\n    .replace(/\\bStudienjahr\\b/gi, 'Academic Year')\n    .replace(/\\bHalbjahr\\b/gi, 'Semester / Term');\n\n  // Persian core terms fallback\n  clean = clean\n    .replace(/دانشگاه خیام/g, 'Khayyam University')\n    .replace(/آموزشکده فنی و حرفه ای دختران بیرجند/g, 'Technical and Vocational Institute for Women in Birjand')\n    .replace(/مهندسی تکنولوژی سخت افزار کامپیوتر/g, 'Computer Hardware Engineering Technology')\n    .replace(/کاردانی پیوسته/g, 'Continuous Associate Degree')\n    .replace(/کارشناسی ناپیوسته/g, 'Discontinuous Bachelor Degree')\n    .replace(/فارغ التحصیل/g, 'Graduated')\n    .replace(/کامپیوتر نرم افزار/g, 'Computer Software');\n\n  return clean.trim();\n}\n\n// 4. Process each staged document\nfor (const src of preparedSources) {\n  const sourceId = src.SOURCE_ID;\n  const userId = src.USER_ID || 'USR-0001';\n  const rawText = (src.extracted_text || '').replace(/\\r\\n/g, '\\n').trim();\n  const subtype = src.SOURCE_SUBTYPE || 'DOCUMENT';\n  const assignedEvIds = [];\n\n  // Paragraph segmentation (minimum length: 30 chars)\n  const rawParagraphs = rawText\n    .split(/\\n\\s*\\n+/)\n    .map(p => p.trim())\n    .filter(p => p.length >= 30);\n\n  const segments = rawParagraphs.length > 0 ? rawParagraphs : [rawText];\n\n  segments.forEach((seg, idx) => {\n    // A. Apply Administrative Noise Filter\n    if (isAdministrativeNoise(seg)) {\n      return; // Skip translator stamps, seals, fee notes, and apostille metadata\n    }\n\n    // B. English Normalization\n    const normalizedQuote = normalizeToEnglish(seg, subtype);\n    const originalLanguage = /[\\u0600-\\u06FF]/.test(seg) ? 'fa' : (/\\b(und|für|der|die|das)\\b/i.test(seg) ? 'de' : 'en');\n\n    // C. Document-Type-Aware Scope Tagging\n    let scope = 'GENERAL';\n    if (subtype === 'EDUCATION_DOCUMENT') {\n      scope = 'EDUCATION';\n    } else if (subtype === 'EMPLOYMENT_RECORD') {\n      scope = 'EXPERIENCE';\n    } else if (subtype === 'CERTIFICATE') {\n      scope = normalizedQuote.toLowerCase().includes('b1') || normalizedQuote.toLowerCase().includes('sprach') ? 'SKILL' : 'CREDENTIAL';\n    } else if (subtype === 'CV') {\n      const segLower = normalizedQuote.toLowerCase();\n      if (segLower.includes('experience') || segLower.includes('employment') || segLower.includes('paka') || segLower.includes('teamyar')) {\n        scope = 'EXPERIENCE';\n      } else if (segLower.includes('education') || segLower.includes('bachelor') || segLower.includes('associate') || segLower.includes('degree')) {\n        scope = 'EDUCATION';\n      } else if (segLower.includes('skills') || segLower.includes('react') || segLower.includes('typescript')) {\n        scope = 'SKILL';\n      } else if (segLower.includes('project') || segLower.includes('flowforge')) {\n        scope = 'PROJECT';\n      }\n    }\n\n    // D. Assign ID and assemble record\n    maxEvdsNum++;\n    const evdsId = `EVDS-${String(maxEvdsNum).padStart(4, '0')}`;\n    assignedEvIds.push(evdsId);\n\n    const structuredMetadata = {\n      segment_index: idx + 1,\n      char_count: normalizedQuote.length,\n      original_language: originalLanguage,\n      original_snippet: originalLanguage !== 'en' ? seg.substring(0, 300) : ''\n    };\n\n    evidenceRecords.push({\n      EVIDENCE_ID: evdsId,\n      USER_ID: userId,\n      EVIDENCE_TYPE: subtype,\n      SOURCE_ID: sourceId,\n      SOURCE_LOCATION: `Segment #${idx + 1}`,\n      VERBATIM_QUOTE: normalizedQuote,\n      SUPPORT_SCOPE: scope,\n      ORIGIN: 'SOURCE_DOCUMENT',\n      STRUCTURED_DATA: JSON.stringify(structuredMetadata),\n      CREATED_AT: nowIso,\n      NOTES: `Ingested via WF-P01-01 [${subtype}]`\n    });\n  });\n\n  sourceEvidenceMap.set(sourceId, assignedEvIds);\n}\n\nreturn [{\n  json: {\n    evidence_records: evidenceRecords,\n    source_evidence_map: Object.fromEntries(sourceEvidenceMap)\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-384, 576],
+      "id": "ebf30c0c-8524-4a4f-8f4a-270ea890477c",
+      "name": "Segment & Generate EVIDENCE Records"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $('Segment & Generate EVIDENCE Records').first().json.evidence_records || [];\n\nif (items.length === 0) return [];\n\nreturn items.map(record => ({ json: record }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-224, 576],
+      "id": "240a5350-4394-4a39-a205-d106137f50f3",
+      "name": "Unpack EVIDENCE Records"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 130139404,
+          "mode": "list",
+          "cachedResultName": "EVIDENCE",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=130139404"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "EVIDENCE_ID": "={{ $json.EVIDENCE_ID }}",
+            "USER_ID": "={{ $json.USER_ID }}",
+            "EVIDENCE_TYPE": "={{ $json.EVIDENCE_TYPE }}",
+            "SOURCE_ID": "={{ $json.SOURCE_ID }}",
+            "SOURCE_LOCATION": "={{ $json.SOURCE_LOCATION }}",
+            "VERBATIM_QUOTE": "={{ $json.VERBATIM_QUOTE }}",
+            "SUPPORT_SCOPE": "={{ $json.SUPPORT_SCOPE }}",
+            "ORIGIN": "={{ $json.ORIGIN }}",
+            "STRUCTURED_DATA": "={{ $json.STRUCTURED_DATA }}",
+            "CREATED_AT": "={{ $json.CREATED_AT }}",
+            "NOTES": "={{ $json.NOTES }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "EVIDENCE_ID",
+              "displayName": "EVIDENCE_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "USER_ID",
+              "displayName": "USER_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "EVIDENCE_TYPE",
+              "displayName": "EVIDENCE_TYPE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "SOURCE_ID",
+              "displayName": "SOURCE_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "SOURCE_LOCATION",
+              "displayName": "SOURCE_LOCATION",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "VERBATIM_QUOTE",
+              "displayName": "VERBATIM_QUOTE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "SUPPORT_SCOPE",
+              "displayName": "SUPPORT_SCOPE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ORIGIN",
+              "displayName": "ORIGIN",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "STRUCTURED_DATA",
+              "displayName": "STRUCTURED_DATA",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "CREATED_AT",
+              "displayName": "CREATED_AT",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "NOTES",
+              "displayName": "NOTES",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [-64, 576],
+      "id": "609a11f3-da02-4c4c-9d6b-efb15d6a4ac9",
+      "name": "Append to EVIDENCE Tab",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nreturn [{ json: { status: 'EVIDENCE_PERSISTED' } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [128, 464],
+      "id": "235b0b31-a997-414f-92a9-bb9bf1c1364c",
+      "name": "Consolidate Stream"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst item = $input.first();\nconst body = item.json.body || item.json;\nconst command = String(body.command || '').trim().toUpperCase();\nconst userId = String(body.user_id || 'USR-0001').trim();\n\nif (command !== 'START') {\n  throw new Error(\n    `INVALID_INITIATION_COMMAND: Expected command 'START', received '${command}'`\n  );\n}\n\nif (userId !== 'USR-0001') {\n  throw new Error(\n    `UNAUTHORIZED_USER: User '${userId}' is not provisioned for V1 execution.`\n  );\n}\n\nreturn [{\n  json: {\n    USER_ID: userId,\n    FOLDER_ID_INTAKE: 'REPLACE_WITH_DRIVE_FOLDER_STORE_1_INTAKE',\n    FOLDER_ID_ARCHIVE: 'REPLACE_WITH_DRIVE_FOLDER_STORE_1_ARCHIVE',\n    FOLDER_ID_WORKING: 'REPLACE_WITH_DRIVE_FOLDER_STORE_2_WORKING',\n    command: 'START',\n    trigger_source: 'GEMINI_WEBHOOK',\n    timestamp: new Date().toISOString()\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-896, -64],
+      "id": "9e0f0e01-65dd-4670-ac8c-9d150f717d8a",
+      "name": "Normalize Webhook Context"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "p01-initiate",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [-1072, -64],
+      "id": "355ef162-49d9-4f8b-a5cd-7d278199fc82",
+      "name": "Webhook: Gem Initiate P01",
+      "webhookId": "REPLACE_WITH_N8N_WEBHOOK_ID"
+    },
+    {
+      "parameters": {
+        "jsCode": "const context = $('Resolve Context').first().json;\nconst sources = $('Prepare SOURCES Records').all();\nconst now = new Date();\nconst pad = (n) => String(n).padStart(2, '0');\nconst tsDate = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;\nconst tsTime = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;\n\nlet execTag = '';\nif (typeof $execution !== 'undefined' && $execution && $execution.id) {\n  execTag = `E${String($execution.id).replace(/[^a-zA-Z0-9_-]/g, '')}`;\n} else {\n  execTag = Math.random().toString(36).substring(2, 6).toUpperCase();\n}\n\nreturn [{\n  json: {\n    CHECKPOINT_ID: `CHK-EC01-${tsDate}-${tsTime}-${execTag}`,\n    USER_ID: context.USER_ID || 'USR-0001',\n    LIFECYCLE_STATE: 'P01',\n    WORKFLOW_STATE: 'NORMALIZATION',\n    CONTROL_STATE: 'HUMAN_CONTROLLED_HYBRID',\n    ACTIVE_MODULE: 'M02',\n    CURRENT_TRIGGER: context.trigger_source || 'MANUAL',\n    CURRENT_SCOPE: `SRCE:${sources.length}`,\n    OPEN_GAPS: '0',\n    OPEN_CONFLICTS: '0',\n    PSOT_VERSION: '0.0',\n    RESUME_VERSION: '0.0',\n    RECOVERY_CONF: 'STANDARD',\n    EXCEPTION_ID: '',\n    TIMESTAMP: now.toISOString()\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [944, 624],
+      "id": "0f7ff5ef-91a3-4105-a54a-8dfe7069f359",
+      "name": "Emit Intake Checkpoint"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 298760573,
+          "mode": "list",
+          "cachedResultName": "RUNTIME_STATE",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=298760573"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "CHECKPOINT_ID": "={{ $json.CHECKPOINT_ID }}",
+            "USER_ID": "={{ $json.USER_ID }}",
+            "LIFECYCLE_STATE": "={{ $json.LIFECYCLE_STATE }}",
+            "WORKFLOW_STATE": "={{ $json.WORKFLOW_STATE }}",
+            "CONTROL_STATE": "={{ $json.CONTROL_STATE }}",
+            "ACTIVE_MODULE": "={{ $json.ACTIVE_MODULE }}",
+            "CURRENT_TRIGGER": "={{ $json.CURRENT_TRIGGER }}",
+            "CURRENT_SCOPE": "={{ $json.CURRENT_SCOPE }}",
+            "OPEN_GAPS": "={{ $json.OPEN_GAPS }}",
+            "OPEN_CONFLICTS": "={{ $json.OPEN_CONFLICTS }}",
+            "PSOT_VERSION": "={{ $json.PSOT_VERSION }}",
+            "RESUME_VERSION": "={{ $json.RESUME_VERSION }}",
+            "RECOVERY_CONF": "={{ $json.RECOVERY_CONF }}",
+            "EXCEPTION_ID": "={{ $json.EXCEPTION_ID }}",
+            "TIMESTAMP": "={{ $json.TIMESTAMP }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "CHECKPOINT_ID",
+              "displayName": "CHECKPOINT_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "USER_ID",
+              "displayName": "USER_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "LIFECYCLE_STATE",
+              "displayName": "LIFECYCLE_STATE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "WORKFLOW_STATE",
+              "displayName": "WORKFLOW_STATE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "CONTROL_STATE",
+              "displayName": "CONTROL_STATE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ACTIVE_MODULE",
+              "displayName": "ACTIVE_MODULE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "CURRENT_TRIGGER",
+              "displayName": "CURRENT_TRIGGER",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "CURRENT_SCOPE",
+              "displayName": "CURRENT_SCOPE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "OPEN_GAPS",
+              "displayName": "OPEN_GAPS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "OPEN_CONFLICTS",
+              "displayName": "OPEN_CONFLICTS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "PSOT_VERSION",
+              "displayName": "PSOT_VERSION",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "RESUME_VERSION",
+              "displayName": "RESUME_VERSION",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "RECOVERY_CONF",
+              "displayName": "RECOVERY_CONF",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "EXCEPTION_ID",
+              "displayName": "EXCEPTION_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "TIMESTAMP",
+              "displayName": "TIMESTAMP",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [1136, 624],
+      "id": "c261862d-edf3-49a8-ad37-24ad3b0c3863",
+      "name": "Append Checkpoint to RUNTIME_STATE",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\n\nreturn [{\n  json: {\n    USER_ID: item.USER_ID || 'USR-0001',\n    FOLDER_ID_INTAKE: item.FOLDER_ID_INTAKE || 'REPLACE_WITH_DRIVE_FOLDER_STORE_1_INTAKE',\n    FOLDER_ID_ARCHIVE: item.FOLDER_ID_ARCHIVE || 'REPLACE_WITH_DRIVE_FOLDER_STORE_1_ARCHIVE',\n    FOLDER_ID_WORKING: item.FOLDER_ID_WORKING || 'REPLACE_WITH_DRIVE_FOLDER_STORE_2_WORKING',\n    trigger_source: item.trigger_source || 'MANUAL',\n    command: item.command || 'START',\n    timestamp: item.timestamp || new Date().toISOString()\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-704, 128],
+      "id": "1dcd07cb-16dc-4e06-8db7-227cce08b999",
+      "name": "Resolve Context"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "c0dbf3ef-da51-4d45-8f58-cce6f1a7b852",
+              "leftValue": "={{ $('Resolve Context').first().json.trigger_source }}",
+              "rightValue": "GEMINI_WEBHOOK",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [192, 288],
+      "id": "39a86cfa-d76f-4db6-9db1-864c01901ef1",
+      "name": "Is Webhook Trigger? (Empty)"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{\n  {\n    status: \"NO_FILES_PENDING\",\n    user_id: $('Resolve Context').first().json.USER_ID || 'USR-0001',\n    sources_detected: 0,\n    message: \"No files found in Store_1_Intake.\"\n  }\n}}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [320, 176],
+      "id": "e703dafa-043f-4b28-86ac-4ae971680f66",
+      "name": "Respond to Webhook: No Files"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "f27fd2c1-7917-4171-8fb3-360177fe16ce",
+              "leftValue": "={{ $('Resolve Context').first().json.trigger_source }}",
+              "rightValue": "GEMINI_WEBHOOK",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [1344, 624],
+      "id": "becb6749-b36d-441e-9d12-2409f4625e97",
+      "name": "Is Webhook Trigger? (Active)"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{\n  {\n    status: \"PROCESSING_STARTED\",\n    user_id: $('Resolve Context').first().json.USER_ID || 'USR-0001',\n    checkpoint_id: $('Emit Intake Checkpoint').first().json.CHECKPOINT_ID,\n    sources_detected: $('Filter Valid Extractions').all().length,\n    message: \"Intake completed. Analyzing documents for evidence decomposition.\"\n  }\n}}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [1616, 608],
+      "id": "2a49d56b-147e-4cce-9809-fa324c79cc61",
+      "name": "Respond to Webhook: Processing Started"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Re-emits the original multi-item source records from Prepare SOURCES Records\n// restoring the stream count for downstream per-file Google Drive operations.\nreturn $('Prepare SOURCES Records').all();"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-1072, 576],
+      "id": "3e939208-9875-4a9e-9f4c-d678445eae0b",
+      "name": "Restore Source Stream"
+    }
+  ],
+  "connections": {
+    "When clicking ‘Test workflow’": {
+      "main": [
+        [
+          {
+            "node": "Set Folder & User Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Folder & User Context": {
+      "main": [
+        [
+          {
+            "node": "Resolve Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Files in Store_1_Intake": {
+      "main": [
+        [
+          {
+            "node": "Are Files Present?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Are Files Present?": {
+      "main": [
+        [
+          {
+            "node": "Download File Binary",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Empty Intake Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download File Binary": {
+      "main": [
+        [
+          {
+            "node": "Prepare Sub-Workflow Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Sub-Workflow Input": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute Source File Extraction Sub-Workflow": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Items": {
+      "main": [
+        [
+          {
+            "node": "Validate Sub-Workflow Output",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Execute Source File Extraction Sub-Workflow",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Sub-Workflow Output": {
+      "main": [
+        [
+          {
+            "node": "Filter Valid Extractions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Valid Extractions": {
+      "main": [
+        [
+          {
+            "node": "Fetch Existing SOURCES",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Existing SOURCES": {
+      "main": [
+        [
+          {
+            "node": "Prepare SOURCES Records",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare SOURCES Records": {
+      "main": [
+        [
+          {
+            "node": "Append to SOURCES",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append to SOURCES": {
+      "main": [
+        [
+          {
+            "node": "Emit Intake Checkpoint",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Text to Store_2": {
+      "main": [
+        [
+          {
+            "node": "Move File to Store_1_Archive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Move File to Store_1_Archive": {
+      "main": [
+        [
+          {
+            "node": "Fetch Existing EVIDENCE",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Return Registered Sources Handoff": {
+      "main": [
+        [
+          {
+            "node": "Call EC-02 Claim Decomposition",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Existing EVIDENCE": {
+      "main": [
+        [
+          {
+            "node": "Segment & Generate EVIDENCE Records",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Segment & Generate EVIDENCE Records": {
+      "main": [
+        [
+          {
+            "node": "Unpack EVIDENCE Records",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Unpack EVIDENCE Records": {
+      "main": [
+        [
+          {
+            "node": "Append to EVIDENCE Tab",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append to EVIDENCE Tab": {
+      "main": [
+        [
+          {
+            "node": "Consolidate Stream",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consolidate Stream": {
+      "main": [
+        [
+          {
+            "node": "Return Registered Sources Handoff",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook: Gem Initiate P01": {
+      "main": [
+        [
+          {
+            "node": "Normalize Webhook Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Webhook Context": {
+      "main": [
+        [
+          {
+            "node": "Resolve Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Emit Intake Checkpoint": {
+      "main": [
+        [
+          {
+            "node": "Append Checkpoint to RUNTIME_STATE",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve Context": {
+      "main": [
+        [
+          {
+            "node": "Search Files in Store_1_Intake",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Return Empty Intake Result": {
+      "main": [
+        [
+          {
+            "node": "Is Webhook Trigger? (Empty)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Webhook Trigger? (Empty)": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook: No Files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append Checkpoint to RUNTIME_STATE": {
+      "main": [
+        [
+          {
+            "node": "Is Webhook Trigger? (Active)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Webhook Trigger? (Active)": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook: Processing Started",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Restore Source Stream",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond to Webhook: Processing Started": {
+      "main": [
+        [
+          {
+            "node": "Restore Source Stream",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Restore Source Stream": {
+      "main": [
+        [
+          {
+            "node": "Save Text to Store_2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "staticData": null,
+  "pinData": {},
+  "triggerCount": 1,
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}

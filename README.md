@@ -15,16 +15,16 @@ The system architecture and specifications are formally frozen, including:
 
 ## Implementation Status
 
-The codebase is currently executing **Milestone 1.3 (Supabase Schema, Seed Data & V1 Workflow Assets)**.
+The codebase has completed **Milestone 1.4 (Sanitized V1 Workflow Orchestration Migration)** and is ready for **Milestone 1.5 (M08 Browser Extension Bridge & Multi-Provider AI Gateway)**.
 
-| Component                                                   | Status      |
-| ----------------------------------------------------------- | ----------- |
-| Monorepo & Workspace Setup (Milestone 1.1)                  | Completed   |
-| Baseline Specs, AI Kernel & Routing Policy (Milestone 1.2A) | Completed   |
-| Contracts Package (`@careerflow/contracts`, Milestone 1.2B) | Completed   |
-| Supabase Schema & Seed (`supabase/`, Milestone 1.3)         | Completed   |
-| Workflow Orchestration & M08 Bridge (`workflows/`, `apps/`) | Next Up     |
-| Web Application (`apps/web`)                                | Shell Ready |
+| Component                                                         | Status    |
+| ----------------------------------------------------------------- | --------- |
+| Monorepo & Workspace Setup (Milestone 1.1)                        | Completed |
+| Baseline Specs, AI Kernel & Routing Policy (Milestone 1.2A)       | Completed |
+| Contracts Package (`@careerflow/contracts`, Milestone 1.2B)       | Completed |
+| Supabase Schema & Seed (`supabase/`, Milestone 1.3)               | Completed |
+| Workflow Orchestration (`workflows/`, Milestone 1.4)              | Completed |
+| M08 Browser Extension & AI Gateway Runtime (`apps/`, `packages/`) | Next Up   |
 
 ## Technology Stack
 
@@ -53,6 +53,7 @@ careerflow/
 ├── ai/
 │   ├── kernels/
 │   └── prompts/
+├── scripts/
 └── supabase/
 ```
 

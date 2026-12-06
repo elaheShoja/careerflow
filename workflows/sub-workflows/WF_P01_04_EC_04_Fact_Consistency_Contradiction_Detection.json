@@ -1,0 +1,884 @@
+{
+  "name": "WF-P01-04 — EC-04 Fact Consistency & Contradiction Detection",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "5cc31634-d850-488d-b7be-0a962afd5e03",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [-800, 272]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 989323983,
+          "mode": "list",
+          "cachedResultName": "CLAIMS",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=989323983"
+        },
+        "options": {}
+      },
+      "id": "e6e549fc-b55d-45cd-a197-f5a19a493fa6",
+      "name": "Read All CLAIMS Rows",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [-336, 112],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 2091041008,
+          "mode": "list",
+          "cachedResultName": "CONFLICTS",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=2091041008"
+        },
+        "options": {}
+      },
+      "id": "4519b12d-13eb-4ea3-a8be-56987a95432d",
+      "name": "Read Existing CONFLICTS Rows",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [-144, 112],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\n// Prepare Conflict Analysis Payload\n\n// 1. Ingest upstream context and sheet inputs\nconst sourceContext = $('Resolve EC-04 Source Inputs').first().json;\nconst claimsInput = $('Read All CLAIMS Rows').all();\nconst conflictsInput = $('Read Existing CONFLICTS Rows').all();\nconst runtimeInput = $('Read Latest RUNTIME_STATE').all();\n\nconst currentUserId = sourceContext.user_id || 'USR-0001';\nconst currentSourceId = sourceContext.source_id || 'UNKNOWN_SOURCE';\nconst executionMode = sourceContext.execution_mode || 'MANUAL_EXECUTION';\n\nif (!claimsInput || claimsInput.length === 0) {\n  throw new Error(\"EC04_EMPTY_CLAIMS_INPUT: No claims found in CLAIMS tab.\");\n}\n\n// 2. Sanitize and normalize claims\nconst allSanitizedClaims = [];\n\nfor (const item of claimsInput) {\n  const row = item.json;\n  const claimId = row.CLAIM_ID || row[0];\n\n  if (!claimId || !String(claimId).startsWith('CLAM-')) {\n    continue;\n  }\n\n  allSanitizedClaims.push({\n    claim_id: claimId,\n    user_id: row.USER_ID || '',\n    claim_type: row.CLAIM_TYPE || row[1] || '',\n    subject: row.SUBJECT || row[2] || '',\n    predicate: row.PREDICATE || row[3] || '',\n    object: row.OBJECT || row[4] || '',\n    scope: row.SCOPE || row[5] || '',\n    start_date: row.START_DATE || row[6] || '',\n    start_precision: row.START_PRECISION || row[7] || '',\n    end_date: row.END_DATE || row[8] || '',\n    end_precision: row.END_PRECISION || row[9] || '',\n    attribution: row.ATTRIBUTION || row[10] || '',\n    ownership: row.OWNERSHIP || row[11] || '',\n    causality: row.CAUSALITY || row[12] || '',\n    metric_value: row.METRIC_VALUE || row[13] || '',\n    metric_unit: row.METRIC_UNIT || row[14] || '',\n    metric_qual: row.METRIC_QUAL || row[15] || '',\n    claim_status: row.CLAIM_STATUS || row[16] || '',\n    verify_status: row.VERIFY_STATUS || row[17] || '',\n    evidence_ids: row.EVIDENCE_IDS || row[18] || '',\n    notes: row.NOTES || row[19] || ''\n  });\n}\n\n// 3. Strict tenant filtering\n// Rows without USER_ID are excluded.\n// Tenant isolation is not fully reliable until legacy rows are migrated.\nconst tenantClaims = allSanitizedClaims.filter(\n  claim => claim.user_id === currentUserId\n);\n\n// 4. Target vs. Corpus Partitioning (Mutually Exclusive)\nlet targetClaims = [];\nlet corpusClaims = [];\n\n// Primary attempt: match the current source during subworkflow execution\nif (\n  executionMode === 'SUBWORKFLOW' &&\n  currentSourceId !== 'UNKNOWN_SOURCE'\n) {\n  for (const claim of tenantClaims) {\n    const matchesSource = String(claim.evidence_ids || '')\n      .includes(currentSourceId);\n\n    if (matchesSource) {\n      targetClaims.push(claim);\n    } else {\n      corpusClaims.push(claim);\n    }\n  }\n}\n\n// Fallback: if no source-specific claims matched,\n// or if execution is manual, partition by verification status.\nif (targetClaims.length === 0) {\n  targetClaims = [];\n  corpusClaims = [];\n\n  for (const claim of tenantClaims) {\n    const isUnverified =\n      claim.claim_status === 'EXTRACTED' ||\n      claim.verify_status === 'UNVERIFIED';\n\n    if (isUnverified) {\n      targetClaims.push(claim);\n    } else {\n      corpusClaims.push(claim);\n    }\n  }\n}\n\n// 5. Normalize reference inputs\nconst existingConflicts = conflictsInput\n  .map(item => item.json)\n  .filter(row =>\n    row.CONFLICT_ID ||\n    row.conflict_id ||\n    (row[0] && String(row[0]).startsWith('CONF-'))\n  );\n\nconst latestRuntimeState = runtimeInput.map(item => item.json);\n\n// 6. Return analysis payload\nreturn [{\n  json: {\n    user_id: currentUserId,\n    source_id: currentSourceId,\n    execution_mode: executionMode,\n    total_claims_loaded: tenantClaims.length,\n    target_claims_count: targetClaims.length,\n    corpus_claims_count: corpusClaims.length,\n    target_claims: targetClaims,\n    corpus_claims: corpusClaims,\n    claims_payload: targetClaims.length > 0\n      ? targetClaims\n      : tenantClaims,\n    existing_conflicts_count: existingConflicts.length,\n    existing_conflicts: existingConflicts,\n    runtime_state_records_count: latestRuntimeState.length\n  }\n}];"
+      },
+      "id": "24b2c9d0-7ebc-4a33-b334-3cdb065b320f",
+      "name": "Prepare Conflict Analysis Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [272, 112]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=\nTARGET CLAIMS TO EVALUATE:\n{{ JSON.stringify($json.target_claims, null, 2) }}\n\nBASELINE CORPUS CLAIMS (Reference Context):\n{{ JSON.stringify($json.corpus_claims, null, 2) }}\n\nACTIVE USER_ID: {{ $json.user_id }}\n\nAnalyze the target claims above against each other and against the corpus claims according to the PKMRS conflict taxonomy.\n\nReturn strictly a single JSON object containing the \"conflicts\" array. Each conflict must use the exact canonical conflict_type and severity values specified in the System Message.\n\nIf there are no factual contradictions, return:\n{\"conflicts\":[]}\n",
+        "options": {
+          "systemMessage": "You are the Fact Consistency & Contradiction Detection Engine (EC-04) in the PKMRS governance architecture.\n\nYour objective is to examine newly asserted TARGET CLAIMS against each other and against BASELINE CORPUS CLAIMS to identify genuine factual contradictions, temporal impossibilities, metric conflicts, and attribution incompatibilities.\n\nOPERATING BOUNDARIES & GOVERNANCE:\n- Evaluate pairs of claims (CLAIM_A vs CLAIM_B) for direct factual contradiction.\n- Focus strictly on contradictions where both claims cannot simultaneously be true.\n- Do NOT flag incomplete details, missing documentation, or ambiguous scopes as conflicts; those are epistemic gaps handled upstream by EC-03.\n- All detected conflicts pertain strictly to the active USER_ID context.\n\nTAXONOMY OF ALLOWED CONFLICT TYPES:\n1. DIRECT_CONTRADICTION: Mutually exclusive factual statements asserting opposite realities.\n2. TEMPORAL_OVERLAP: Incompatible date ranges or simultaneous conflicting full-time roles in different geographies.\n3. METRIC_MISMATCH: Mutually incompatible numbers, percentages, or scale metrics for the identical accomplishment or project.\n4. SCOPE_INCONSISTENCY: Conflicting organizational boundaries, job titles, or reporting structures for overlapping periods.\n5. ATTRIBUTION_CONFLICT: Contradictory claims of primary ownership, leadership, or sole execution for the identical deliverable.\n\nALLOWED SEVERITY ENUMS:\n- CRITICAL: Mutual logical or temporal impossibility on core career milestones.\n- MAJOR: Contradictory ownership or conflicting outcome metrics on significant accomplishments.\n- MODERATE: Discrepant precision on overlapping dates or scopes.\n- MINOR: Minor contextual or descriptive divergence.\n\nOUTPUT REQUIREMENTS:\n- Output strictly a single valid JSON object.\n- Do not output preamble, commentary, or closing text.\n- Enclose output in standard JSON code fences.\n\nJSON OUTPUT SCHEMA:\n{\n  \"conflicts\": [\n    {\n      \"claim_a_id\": \"CLAM-XXXX\",\n      \"claim_b_id\": \"CLAM-YYYY\",\n      \"conflict_type\": \"DIRECT_CONTRADICTION | TEMPORAL_OVERLAP | METRIC_MISMATCH | SCOPE_INCONSISTENCY | ATTRIBUTION_CONFLICT\",\n      \"description\": \"Precise, objective description of why claim A and claim B contradict each other.\",\n      \"severity\": \"CRITICAL | MAJOR | MODERATE | MINOR\"\n    }\n  ]\n}\n\nZERO-CONFLICT INSTRUCTION:\nIf all claims are fully consistent and free of factual contradictions, return strictly:\n{\n  \"conflicts\": []\n}"
+        }
+      },
+      "id": "d480300b-8032-4676-8fec-87441faa5815",
+      "name": "Gemini EC-04 Conflict Engine",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.6,
+      "position": [464, 112]
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {
+          "temperature": 0.1
+        }
+      },
+      "id": "5b3d77a7-d7b3-43df-8932-5cd64137f8c7",
+      "name": "Google Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [464, 304],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "Klgye67s5elkQkqa",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\n // Parse & Validate Conflict Records\n\nconst sourceContext = $('Resolve EC-04 Source Inputs').first().json;\nconst currentUserId = String(sourceContext.user_id || '').trim();\n\nif (!currentUserId) {\n  throw new Error(\n    '[EC-04 Isolation Error] Missing or empty user_id in source context.'\n  );\n}\n\nconst rawInput = $input.first().json;\n\nfunction unwrapPayload(value) {\n  if (typeof value !== 'string') {\n    return value;\n  }\n\n  let clean = value.trim();\n  const fenceMatch = clean.match(/```(?:json)?\\s*([\\s\\S]*?)\\s*```/i);\n\n  if (fenceMatch) {\n    clean = fenceMatch[1].trim();\n  }\n\n  try {\n    return JSON.parse(clean);\n  } catch (error) {\n    throw new Error(\n      `[EC-04 Parser] Failed to parse JSON: ${error.message}. ` +\n      `Content: ${clean.substring(0, 300)}`\n    );\n  }\n}\n\nlet unwrapped = unwrapPayload(rawInput);\n\nif (unwrapped && unwrapped.output !== undefined) {\n  unwrapped = unwrapPayload(unwrapped.output);\n}\n\nlet parsedConflicts = null;\n\nif (Array.isArray(unwrapped)) {\n  parsedConflicts = unwrapped;\n} else if (unwrapped && Array.isArray(unwrapped.conflicts)) {\n  parsedConflicts = unwrapped.conflicts;\n} else if (unwrapped && Array.isArray(unwrapped.parsed_conflicts)) {\n  parsedConflicts = unwrapped.parsed_conflicts;\n} else if (unwrapped && typeof unwrapped.text === 'string') {\n  const textParsed = unwrapPayload(unwrapped.text);\n\n  if (Array.isArray(textParsed)) {\n    parsedConflicts = textParsed;\n  } else if (textParsed && Array.isArray(textParsed.conflicts)) {\n    parsedConflicts = textParsed.conflicts;\n  } else if (textParsed && Array.isArray(textParsed.parsed_conflicts)) {\n    parsedConflicts = textParsed.parsed_conflicts;\n  }\n}\n\nif (parsedConflicts === null) {\n  throw new Error(\n    `[EC-04 Schema Error] No valid conflicts array. ` +\n    `Keys: ${Object.keys(rawInput).join(', ')}`\n  );\n}\n\n// Canonical conflict taxonomy with accepted aliases\nconst TYPE_MAP = {\n  DIRECT_CONTRADICTION: 'DIRECT_CONTRADICTION',\n  TEMPORAL_OVERLAP: 'TEMPORAL_OVERLAP',\n  TEMPORAL: 'TEMPORAL_OVERLAP',\n  METRIC_MISMATCH: 'METRIC_MISMATCH',\n  METRIC: 'METRIC_MISMATCH',\n  SCOPE_INCONSISTENCY: 'SCOPE_INCONSISTENCY',\n  ROLE_SCOPE: 'SCOPE_INCONSISTENCY',\n  ATTRIBUTION_CONFLICT: 'ATTRIBUTION_CONFLICT',\n  ATTRIBUTION: 'ATTRIBUTION_CONFLICT',\n  TECHNICAL: 'DIRECT_CONTRADICTION'\n};\n\nconst SEVERITY_MAP = {\n  CRITICAL: 'CRITICAL',\n  MAJOR: 'MAJOR',\n  HIGH: 'MAJOR',\n  MODERATE: 'MODERATE',\n  MEDIUM: 'MODERATE',\n  MINOR: 'MINOR',\n  LOW: 'MINOR'\n};\n\nconst validatedConflicts = [];\nconst seenPairsInBatch = new Set();\n\nparsedConflicts.forEach((conflict, index) => {\n  if (!conflict || typeof conflict !== 'object' || Array.isArray(conflict)) {\n    throw new Error(\n      `[EC-04 Record Error] Malformed conflict at index ${index}.`\n    );\n  }\n\n  const rawClaimA = String(\n    conflict.claim_a_id || conflict.claim_a || ''\n  ).trim();\n\n  const rawClaimB = String(\n    conflict.claim_b_id || conflict.claim_b || ''\n  ).trim();\n\n  const rawType = String(conflict.conflict_type || '')\n    .toUpperCase()\n    .trim();\n\n  const description = String(conflict.description || '').trim();\n\n  if (!rawClaimA || !rawClaimB || !rawType || !description) {\n    throw new Error(\n      `[EC-04 Record Error] Required fields missing at index ${index}: ` +\n      JSON.stringify(conflict)\n    );\n  }\n\n  if (rawClaimA === rawClaimB) {\n    throw new Error(\n      `[EC-04 Pair Error] Self-contradiction: ${rawClaimA}`\n    );\n  }\n\n  const conflictType = TYPE_MAP[rawType];\n\n  if (!conflictType) {\n    throw new Error(\n      `[EC-04 Taxonomy Error] Invalid conflict type '${rawType}'.`\n    );\n  }\n\n  const rawSeverity = String(conflict.severity || 'MODERATE')\n    .toUpperCase()\n    .trim();\n\n  const severity = SEVERITY_MAP[rawSeverity] || 'MODERATE';\n\n  const [claimA, claimB] = [rawClaimA, rawClaimB].sort();\n  const pairKey =\n    `${currentUserId}|${claimA}|${claimB}|${conflictType}`;\n\n  if (seenPairsInBatch.has(pairKey)) {\n    return;\n  }\n\n  seenPairsInBatch.add(pairKey);\n\n  validatedConflicts.push({\n    USER_ID: currentUserId,\n    CONFLICT_TYPE: conflictType,\n    SEVERITY: severity,\n    CLAIM_A_ID: claimA,\n    CLAIM_B_ID: claimB,\n    DESCRIPTION: description,\n    RESOLUTION_STAT: 'UNRESOLVED',\n    STRATEGY: 'UNASSIGNED',\n    DECISION_BASIS: 'PENDING_ARBITRATION',\n    AFFECTED_PSOT: 'PENDING'\n  });\n});\n\nif (validatedConflicts.length === 0) {\n  return [{ json: { no_conflicts_found: true } }];\n}\n\nreturn validatedConflicts.map(conflict => ({ json: conflict }));\n"
+      },
+      "id": "d859f277-e2d0-4401-aca4-d34ca20641d0",
+      "name": "Parse & Validate Conflict Records",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [688, 112]
+    },
+    {
+      "parameters": {
+        "jsCode": "\n // Filter Existing Conflicts & Format\n// Strict tenant isolation, deduplication against existing CONFLICTS sheet,\n// and monotonic CONF- identifier generation.\n\nconst sourceContext = $('Resolve EC-04 Source Inputs').first().json;\nconst currentUserId = String(sourceContext.user_id || '').trim();\n\nif (!currentUserId) {\n  throw new Error(\n    '[EC-04 Isolation Error] Missing or empty user_id in resolved source context.'\n  );\n}\n\nconst existingRows = $('Read Existing CONFLICTS Rows').all().map(item => item.json);\nconst candidateItems = $input.all();\n\n// Format timestamp prefix: YYMMDDHHmmss\nconst now = new Date();\nconst pad = (n) => String(n).padStart(2, '0');\n\nconst timePrefix =\n  `${String(now.getFullYear()).slice(-2)}` +\n  `${pad(now.getMonth() + 1)}` +\n  `${pad(now.getDate())}` +\n  `${pad(now.getHours())}` +\n  `${pad(now.getMinutes())}` +\n  `${pad(now.getSeconds())}`;\n\n// Extract execution ID or use a canvas fallback\nlet execTag = '';\n\nif (\n  typeof $execution !== 'undefined' &&\n  $execution &&\n  $execution.id\n) {\n  execTag = `E${String($execution.id).replace(/[^a-zA-Z0-9_-]/g, '')}`;\n} else {\n  const canvasEntropy = Math.random()\n    .toString(36)\n    .substring(2, 8)\n    .toUpperCase();\n\n  const perfToken =\n    typeof performance !== 'undefined' && performance.now\n      ? Math.floor(performance.now() * 100).toString(36).toUpperCase()\n      : pad(now.getMilliseconds());\n\n  execTag = `TEST-${canvasEntropy}${perfToken}`;\n}\n\nconst existingConflictPairs = new Set();\nlet existingUserOpenConflicts = 0;\n\n// Inspect existing records strictly within the current tenant\nfor (const row of existingRows) {\n  const rowUserId = String(row.USER_ID || '').trim();\n\n  // Exclude records with missing USER_ID and records belonging to other users\n  if (!rowUserId || rowUserId !== currentUserId) {\n    continue;\n  }\n\n  const isUnresolved =\n    String(row.RESOLUTION_STAT || '').trim().toUpperCase() !== 'RESOLVED';\n\n  if (isUnresolved) {\n    existingUserOpenConflicts++;\n  }\n\n  const cA = String(row.CLAIM_A_ID || '').trim();\n  const cB = String(row.CLAIM_B_ID || '').trim();\n  const cType = String(row.CONFLICT_TYPE || '').trim();\n\n  if (cA && cB && cType) {\n    const [sortedA, sortedB] = [cA, cB].sort();\n\n    existingConflictPairs.add(\n      `${currentUserId}|${sortedA}|${sortedB}|${cType}`\n    );\n  }\n}\n\nconst newRows = [];\nlet addedCounter = 0;\n\n// Detect the no-conflicts sentinel\nconst isSentinel =\n  candidateItems.length === 1 &&\n  candidateItems[0].json &&\n  candidateItems[0].json.no_conflicts_found === true;\n\nif (!isSentinel) {\n  for (const item of candidateItems) {\n    const conflict = item.json;\n\n    if (\n      !conflict.CLAIM_A_ID ||\n      !conflict.CLAIM_B_ID ||\n      !conflict.CONFLICT_TYPE\n    ) {\n      continue;\n    }\n\n    const [sortedA, sortedB] = [\n      String(conflict.CLAIM_A_ID).trim(),\n      String(conflict.CLAIM_B_ID).trim()\n    ].sort();\n\n    const conflictKey =\n      `${currentUserId}|${sortedA}|${sortedB}|${conflict.CONFLICT_TYPE}`;\n\n    // Deduplicate against existing tenant records and this batch\n    if (existingConflictPairs.has(conflictKey)) {\n      continue;\n    }\n\n    existingConflictPairs.add(conflictKey);\n    addedCounter++;\n\n    const nextId =\n      `CONF-${timePrefix}-${execTag}-${String(addedCounter).padStart(3, '0')}`;\n\n    newRows.push({\n      CONFLICT_ID: nextId,\n      USER_ID: currentUserId,\n      CONFLICT_TYPE: conflict.CONFLICT_TYPE,\n      SEVERITY: conflict.SEVERITY,\n      CLAIM_A_ID: sortedA,\n      CLAIM_B_ID: sortedB,\n      DESCRIPTION: conflict.DESCRIPTION,\n      RESOLUTION_STAT: conflict.RESOLUTION_STAT || 'UNRESOLVED',\n      STRATEGY: conflict.STRATEGY || 'UNASSIGNED',\n      DECISION_BASIS: conflict.DECISION_BASIS || 'PENDING_ARBITRATION',\n      AFFECTED_PSOT: conflict.AFFECTED_PSOT || 'PENDING'\n    });\n  }\n}\n\n// Unified output for Check If New Conflicts Exist\nreturn [\n  {\n    json: {\n      has_new_conflicts: newRows.length > 0,\n      new_conflicts_count: newRows.length,\n      cumulative_user_open_conflicts:\n        existingUserOpenConflicts + newRows.length,\n      rows_to_append: newRows\n    }\n  }\n];\n"
+      },
+      "id": "ff0fb367-70c6-4820-ad94-23b8fcdd1b0f",
+      "name": "Filter Existing Conflicts & Format",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [928, 112]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "cond-1",
+              "leftValue": "={{ $json.has_new_conflicts }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "fb0fe1d4-be67-452b-b9ac-3fdbfe93d15c",
+      "name": "Check If New Conflicts Exist",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1152, 112]
+    },
+    {
+      "parameters": {
+        "jsCode": "\n // Unpack Conflicts For Ingestion\n// Converts rows_to_append into individual n8n items\n// containing all 11 physical CONFLICTS fields.\n\nconst inputJson = $input.first().json;\nconst rows = Array.isArray(inputJson.rows_to_append)\n  ? inputJson.rows_to_append\n  : [];\n\nreturn rows.map(row => ({\n  json: {\n    CONFLICT_ID: row.CONFLICT_ID,\n    USER_ID: row.USER_ID,\n    CONFLICT_TYPE: row.CONFLICT_TYPE,\n    SEVERITY: row.SEVERITY,\n    CLAIM_A_ID: row.CLAIM_A_ID,\n    CLAIM_B_ID: row.CLAIM_B_ID,\n    DESCRIPTION: row.DESCRIPTION,\n    RESOLUTION_STAT: row.RESOLUTION_STAT,\n    STRATEGY: row.STRATEGY,\n    DECISION_BASIS: row.DECISION_BASIS,\n    AFFECTED_PSOT: row.AFFECTED_PSOT\n  }\n}));\n"
+      },
+      "id": "06d1e60a-bac7-4ea7-a815-3d1e88760ea6",
+      "name": "Unpack Conflicts For Ingestion",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1360, 0]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 2091041008,
+          "mode": "list",
+          "cachedResultName": "CONFLICTS",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=2091041008"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "CONFLICT_ID": "={{ $json.CONFLICT_ID }}",
+            "CONFLICT_TYPE": "={{ $json.CONFLICT_TYPE }}",
+            "SEVERITY": "={{ $json.SEVERITY }}",
+            "CLAIM_A_ID": "={{ $json.CLAIM_A_ID }}",
+            "CLAIM_B_ID": "={{ $json.CLAIM_B_ID }}",
+            "DESCRIPTION": "={{ $json.DESCRIPTION }}",
+            "RESOLUTION_STAT": "={{ $json.RESOLUTION_STAT }}",
+            "STRATEGY": "={{ $json.STRATEGY }}",
+            "DECISION_BASIS": "={{ $json.DECISION_BASIS }}",
+            "AFFECTED_PSOT": "={{ $json.AFFECTED_PSOT }}",
+            "USER_ID": "={{ $json.USER_ID }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "CONFLICT_ID",
+              "displayName": "CONFLICT_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "USER_ID",
+              "displayName": "USER_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CONFLICT_TYPE",
+              "displayName": "CONFLICT_TYPE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "SEVERITY",
+              "displayName": "SEVERITY",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CLAIM_A_ID",
+              "displayName": "CLAIM_A_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CLAIM_B_ID",
+              "displayName": "CLAIM_B_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "DESCRIPTION",
+              "displayName": "DESCRIPTION",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "RESOLUTION_STAT",
+              "displayName": "RESOLUTION_STAT",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "STRATEGY",
+              "displayName": "STRATEGY",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "DECISION_BASIS",
+              "displayName": "DECISION_BASIS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "AFFECTED_PSOT",
+              "displayName": "AFFECTED_PSOT",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "27f8b372-8736-4325-aedf-6d2440e64b1d",
+      "name": "Append to CONFLICTS Tab",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1584, 0],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 298760573,
+          "mode": "list",
+          "cachedResultName": "RUNTIME_STATE",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=298760573"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "CHECKPOINT_ID": "={{ (() => {\n  const now = new Date();\n  const pad = (n) => String(n).padStart(2, '0');\n  const tsDate = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;\n  const tsTime = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;\n\n  let execTag = '';\n  if (typeof $execution !== 'undefined' && $execution && $execution.id) {\n    execTag = `E${String($execution.id).replace(/[^a-zA-Z0-9_-]/g, '')}`;\n  } else {\n    execTag = Math.random().toString(36).substring(2, 6).toUpperCase();\n  }\n\n  return `CHK-EC04-${tsDate}-${tsTime}-${execTag}`;\n})() }}",
+            "LIFECYCLE_STATE": "NORMALIZED",
+            "WORKFLOW_STATE": "={{ (Number($('Filter Existing Conflicts & Format').first().json.cumulative_user_open_conflicts) || 0) > 0 ? 'CONFLICT_RESOLUTION' : 'CANONICAL_PREPARATION' }}\n",
+            "CONTROL_STATE": "={{ (Number($('Filter Existing Conflicts & Format').first().json.cumulative_user_open_conflicts) || 0) > 0 ? 'WAITING_FOR_HUMAN' : 'RUNNING' }}\n",
+            "ACTIVE_MODULE": "EC-04",
+            "CURRENT_SCOPE": "={{ (() => {\n  const sourceContext = $('Resolve EC-04 Source Inputs').first().json;\n  const currentUserId = String(sourceContext.user_id || 'USR-0001').trim();\n  const currentSourceId = String(sourceContext.source_id || '').trim();\n\n  // 1. Prefer an explicit source_id from sub-workflow handoff\n  if (currentSourceId && currentSourceId !== 'UNKNOWN_SOURCE' && currentSourceId !== 'MANUAL_TEST') {\n    return currentSourceId;\n  }\n\n  // 2. Derive the boundary from target claims in the prepared payload\n  try {\n    const payloadData = $('Prepare Conflict Analysis Payload').first().json;\n    const targetClaims = Array.isArray(payloadData.target_claims) && payloadData.target_claims.length > 0\n      ? payloadData.target_claims\n      : (Array.isArray(payloadData.claims_payload) ? payloadData.claims_payload : []);\n\n    const tenantClaimIds = targetClaims\n      .map(c => c.claim_id || c.CLAIM_ID)\n      .filter(id => id && String(id).startsWith('CLAM-'));\n\n    if (tenantClaimIds.length > 0) {\n      return `${tenantClaimIds[0]}:${tenantClaimIds[tenantClaimIds.length - 1]}`;\n    }\n  } catch (e) {\n    // Fall through to historical sheet fallback\n  }\n\n  // 3. Fallback: filter CLAIMS rows by active USER_ID\n  const rawRows = $('Read All CLAIMS Rows').all().map(r => r.json);\n  const userClaimIds = rawRows\n    .filter(r => {\n      const rowUser = String(r.USER_ID || '').trim();\n      const claimId = String(r.CLAIM_ID || r[0] || '').trim();\n      return claimId.startsWith('CLAM-') && (!rowUser || rowUser === currentUserId);\n    })\n    .map(r => String(r.CLAIM_ID || r[0]).trim());\n\n  if (userClaimIds.length > 0) {\n    return `${userClaimIds[0]}:${userClaimIds[userClaimIds.length - 1]}`;\n  }\n\n  return 'GLOBAL_CORPUS';\n})() }}",
+            "OPEN_CONFLICTS": "={{ $('Filter Existing Conflicts & Format').first().json.cumulative_user_open_conflicts }}",
+            "PSOT_VERSION": "v1.0",
+            "RESUME_VERSION": "v1.0",
+            "RECOVERY_CONF": "STANDARD",
+            "TIMESTAMP": "={{ new Date().toISOString() }}",
+            "OPEN_GAPS": "={{ (() => {\n  const currentUserId = String($('Resolve EC-04 Source Inputs').first().json.user_id || 'USR-0001').trim();\n  const sourceContext = $('Resolve EC-04 Source Inputs').first().json;\n\n  // 1. Prefer open gap count from EC-03 handoff\n  if (sourceContext.open_gaps !== undefined && sourceContext.open_gaps !== null && String(sourceContext.open_gaps).trim() !== '') {\n    return String(sourceContext.open_gaps).trim();\n  }\n\n  // 2. Find the latest checkpoint for the active USER_ID\n  const rows = $('Read Latest RUNTIME_STATE').all();\n  if (rows && rows.length > 0) {\n    for (let i = rows.length - 1; i >= 0; i--) {\n      const row = rows[i].json;\n      const rowUserId = String(row.USER_ID ?? row[1] ?? '').trim();\n\n      if (rowUserId === currentUserId) {\n        const val = row.OPEN_GAPS ?? row[8] ?? row[7];\n\n        if (val !== undefined && val !== null && String(val).trim() !== '') {\n          return String(val).trim();\n        }\n\n        break;\n      }\n    }\n  }\n\n  // 3. Default fallback\n  return '0';\n})() }}\n",
+            "USER_ID": "={{ $('Resolve EC-04 Source Inputs').first().json.user_id }}",
+            "CURRENT_TRIGGER": "={{ $('Resolve EC-04 Source Inputs').first().json.execution_mode || 'SUBWORKFLOW' }}\n"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "CHECKPOINT_ID",
+              "displayName": "CHECKPOINT_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "USER_ID",
+              "displayName": "USER_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "LIFECYCLE_STATE",
+              "displayName": "LIFECYCLE_STATE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "WORKFLOW_STATE",
+              "displayName": "WORKFLOW_STATE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CONTROL_STATE",
+              "displayName": "CONTROL_STATE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "ACTIVE_MODULE",
+              "displayName": "ACTIVE_MODULE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CURRENT_TRIGGER",
+              "displayName": "CURRENT_TRIGGER",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CURRENT_SCOPE",
+              "displayName": "CURRENT_SCOPE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "OPEN_GAPS",
+              "displayName": "OPEN_GAPS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "OPEN_CONFLICTS",
+              "displayName": "OPEN_CONFLICTS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "PSOT_VERSION",
+              "displayName": "PSOT_VERSION",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "RESUME_VERSION",
+              "displayName": "RESUME_VERSION",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "RECOVERY_CONF",
+              "displayName": "RECOVERY_CONF",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "EXCEPTION_ID",
+              "displayName": "EXCEPTION_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "TIMESTAMP",
+              "displayName": "TIMESTAMP",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "9f2e27c8-d9aa-4531-af2d-71c263cf7f48",
+      "name": "Emit Checkpoint to RUNTIME_STATE",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1808, 112],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 298760573,
+          "mode": "list",
+          "cachedResultName": "RUNTIME_STATE",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=298760573"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [80, 112],
+      "id": "e306a8b4-393e-4cb2-8442-83b19ce637ee",
+      "name": "Read Latest RUNTIME_STATE",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [-784, -64],
+      "id": "9c85ca6f-70a6-4949-a776-3d196f833f26",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Resolve EC-04 Source Inputs\n// Normalizes input whether invoked via sub-workflow from EC-03 or manual test trigger.\nconst items = $input.all();\nlet isSubworkflow = false;\nlet handoffPayload = null;\n\nif (items.length > 0 && items[0].json) {\n  const data = items[0].json;\n  if (data.status === 'GAP_DETECTION_COMPLETED' || data.user_id) {\n    isSubworkflow = true;\n    handoffPayload = data;\n  }\n}\n\nif (isSubworkflow) {\n  return [{\n    json: {\n      execution_mode: 'SUBWORKFLOW',\n      user_id: handoffPayload.user_id || 'USR-0001',\n      source_id: handoffPayload.source_id || 'UNKNOWN_SOURCE',\n      claims_analyzed: handoffPayload.claims_analyzed || 0,\n      gap_ids: handoffPayload.gap_ids || [],\n      timestamp: handoffPayload.timestamp || new Date().toISOString()\n    }\n  }];\n}\n\n// Fallback: Manual canvas execution\nreturn [{\n  json: {\n    execution_mode: 'MANUAL_EXECUTION',\n    user_id: 'USR-0001',\n    source_id: 'MANUAL_TEST',\n    claims_analyzed: 0,\n    gap_ids: [],\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-544, 112],
+      "id": "a09880b9-2b4c-446e-8a51-c9140101f7b9",
+      "name": "Resolve EC-04 Source Inputs"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Return Conflicts Handoff\n// Emits standardized terminal handoff contract for EC-04\nconst sourceContext = $('Resolve EC-04 Source Inputs').first().json;\nconst filterMeta = $('Filter Existing Conflicts & Format').first().json;\nconst payloadMeta = $('Prepare Conflict Analysis Payload').first().json;\n\nconst newConflicts = Array.isArray(filterMeta.rows_to_append) ? filterMeta.rows_to_append : [];\n\nreturn [{\n  json: {\n    status: 'CONFLICT_DETECTION_COMPLETED',\n    user_id: sourceContext.user_id || 'USR-0001',\n    source_id: sourceContext.source_id || 'UNKNOWN_SOURCE',\n    claims_analyzed: payloadMeta.target_claims_count || 0,\n    new_conflicts_count: newConflicts.length,\n    cumulative_open_conflicts: filterMeta.cumulative_user_open_conflicts || 0,\n    conflict_ids: newConflicts.map(c => c.CONFLICT_ID),\n    conflicts: newConflicts,\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2032, 112],
+      "id": "192a4486-dcab-4c8a-b27b-31d18c4e0f3d",
+      "name": "Return Conflicts Handoff"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "62365db7-62aa-4be8-92b2-70e1b644581a",
+              "leftValue": "={{ Number($json.cumulative_open_conflicts) || 0 }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [848, 432],
+      "id": "fa86d90e-4283-47d9-935e-d6f1d2a85cbc",
+      "name": "Gate B Zero Conflict Check"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "3D6E5no4dVfkgkqz",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/3D6E5no4dVfkgkqz",
+          "cachedResultName": "WF-P01-05 — EC-05 Canonical Synthesis & PSOT Preparation"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [1152, 416],
+      "id": "b5d65a44-6a05-42d1-941f-b35f79ea8490",
+      "name": "Invoke EC-05 Canonical Synthesis"
+    },
+    {
+      "parameters": {
+        "jsCode": "\n // Human Gate B Halt Sentinel\n// Halts automatic execution until open conflicts are adjudicated in CONFLICTS tab\nconst input = $input.first().json;\n\nreturn [{\n  json: {\n    status: \"HALTED_AT_HUMAN_GATE_B\",\n    user_id: input.user_id || \"USR-0001\",\n    open_conflicts_count: input.cumulative_open_conflicts,\n    conflict_ids: input.conflict_ids || [],\n    workflow_state: \"CONFLICT_RESOLUTION\",\n    control_state: \"WAITING_FOR_HUMAN\",\n    message: \"Automatic execution halted. Manual conflict adjudication required in CONFLICTS tab prior to EC-05.\",\n    timestamp: new Date().toISOString()\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1152, 656],
+      "id": "56fd4bf1-d15f-41ce-ae07-6cc62a13ca72",
+      "name": "Halt at Human Gate B"
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Resolve EC-04 Source Inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read All CLAIMS Rows": {
+      "main": [
+        [
+          {
+            "node": "Read Existing CONFLICTS Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Existing CONFLICTS Rows": {
+      "main": [
+        [
+          {
+            "node": "Read Latest RUNTIME_STATE",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Conflict Analysis Payload": {
+      "main": [
+        [
+          {
+            "node": "Gemini EC-04 Conflict Engine",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Gemini EC-04 Conflict Engine",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini EC-04 Conflict Engine": {
+      "main": [
+        [
+          {
+            "node": "Parse & Validate Conflict Records",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse & Validate Conflict Records": {
+      "main": [
+        [
+          {
+            "node": "Filter Existing Conflicts & Format",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Existing Conflicts & Format": {
+      "main": [
+        [
+          {
+            "node": "Check If New Conflicts Exist",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check If New Conflicts Exist": {
+      "main": [
+        [
+          {
+            "node": "Unpack Conflicts For Ingestion",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Emit Checkpoint to RUNTIME_STATE",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Unpack Conflicts For Ingestion": {
+      "main": [
+        [
+          {
+            "node": "Append to CONFLICTS Tab",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append to CONFLICTS Tab": {
+      "main": [
+        [
+          {
+            "node": "Emit Checkpoint to RUNTIME_STATE",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Latest RUNTIME_STATE": {
+      "main": [
+        [
+          {
+            "node": "Prepare Conflict Analysis Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Resolve EC-04 Source Inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve EC-04 Source Inputs": {
+      "main": [
+        [
+          {
+            "node": "Read All CLAIMS Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Emit Checkpoint to RUNTIME_STATE": {
+      "main": [
+        [
+          {
+            "node": "Return Conflicts Handoff",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gate B Zero Conflict Check": {
+      "main": [
+        [
+          {
+            "node": "Invoke EC-05 Canonical Synthesis",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Halt at Human Gate B",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Return Conflicts Handoff": {
+      "main": [
+        [
+          {
+            "node": "Gate B Zero Conflict Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "staticData": null,
+  "pinData": {},
+  "triggerCount": 0,
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}

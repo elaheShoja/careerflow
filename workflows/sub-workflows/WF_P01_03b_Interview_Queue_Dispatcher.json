@@ -1,0 +1,182 @@
+{
+  "name": "WF-P01-03b — Interview Queue Dispatcher",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "p01-interview-next",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 112],
+      "id": "0bad9141-7a45-470b-b4aa-f85d94311ad1",
+      "name": "Webhook: Fetch Next Gap",
+      "webhookId": "REPLACE_WITH_N8N_WEBHOOK_ID"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=1306753211"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1306753211,
+          "mode": "list",
+          "cachedResultName": "GAPS",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=1306753211"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [240, 0],
+      "alwaysOutputData": true,
+      "id": "2d2cfa29-f101-488f-964e-8637402fec64",
+      "name": "Read GAPS Tab",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=989323983"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 989323983,
+          "mode": "list",
+          "cachedResultName": "CLAIMS",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=989323983"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [240, 208],
+      "alwaysOutputData": true,
+      "id": "966d9b05-b89f-47e6-8236-792f00b6cad1",
+      "name": "Read CLAIMS Tab",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [480, 112],
+      "id": "bbb862b8-b75e-48c5-8016-ca41f04fd45b",
+      "name": "Wait for Sheet Reads"
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Prioritize & Format Next Gap (Module M08 Queue Dispatcher)\n * Conforms to CF-SPEC-M08-INTERVIEW-V1.0 Section 3.1 & CF-ARCH-FREEZE-V1.0 Section 5.2\n */\nconst webhookData = $('Webhook: Fetch Next Gap').first().json;\nconst queryParams = webhookData.query || webhookData;\n\nconst requestedUser = String(queryParams.user_id || 'USR-0001').trim();\n\nif (requestedUser !== 'USR-0001') {\n  throw new Error(`UNAUTHORIZED_USER: User '${requestedUser}' is not provisioned for V1.`);\n}\n\nconst allGaps = $('Read GAPS Tab').all().map(i => i.json);\nconst allClaims = $('Read CLAIMS Tab').all().map(i => i.json);\n\nconst getVal = (row, field, idx) => {\n  if (row[field] !== undefined && row[field] !== null) return row[field];\n  if (idx !== undefined && row[idx] !== undefined && row[idx] !== null) return row[idx];\n  return '';\n};\n\nconst claimsMap = new Map();\n\nfor (const c of allClaims) {\n  const cUser = String(getVal(c, 'USER_ID', 1)).trim();\n  const cId = String(getVal(c, 'CLAIM_ID', 0)).trim();\n\n  // Include claims belonging only to the requested user.\n  if (cId && cUser === requestedUser) {\n    claimsMap.set(cId, c);\n  }\n}\n\nconst openGaps = [];\n\nfor (const g of allGaps) {\n  const gUser = String(getVal(g, 'USER_ID', 1)).trim();\n  const gStat = String(getVal(g, 'STATUS', 12)).trim().toUpperCase();\n  const gId = String(getVal(g, 'GAP_ID', 0)).trim();\n\n  // Include only OPEN gaps belonging to the requested user.\n  if (gId && gUser === requestedUser && gStat === 'OPEN') {\n    openGaps.push({\n      gap_id: gId,\n      user_id: requestedUser,\n      gap_type: String(getVal(g, 'GAP_TYPE', 2)).trim().toUpperCase(),\n      scope: String(getVal(g, 'SCOPE', 3)).trim(),\n      related_claim_id: String(getVal(g, 'RELATED_CLAIMS', 4)).trim(),\n      missing_info: String(getVal(g, 'MISSING_INFO', 5)).trim(),\n      impact: String(getVal(g, 'IMPACT', 6)).trim(),\n      priority: String(getVal(g, 'PRIORITY', 7)).trim().toUpperCase() || 'MEDIUM',\n      recommended_act: String(getVal(g, 'RECOMMENDED_ACT', 10)).trim()\n    });\n  }\n}\n\nif (openGaps.length === 0) {\n  return [{\n    json: {\n      has_open_gaps: false,\n      user_id: requestedUser,\n      gap_id: null,\n      priority: null,\n      next_phase: 'GATE_C_READY',\n      remaining_open_gaps: 0,\n      message: 'All critical gaps resolved. Ready for Canonical PSOT synthesis.'\n    }\n  }];\n}\n\nconst priorityWeights = {\n  CRITICAL: 4,\n  HIGH: 3,\n  MEDIUM: 2,\n  LOW: 1\n};\n\nopenGaps.sort((a, b) => {\n  const wA = priorityWeights[a.priority] || 0;\n  const wB = priorityWeights[b.priority] || 0;\n  return wB - wA;\n});\n\nconst topGap = openGaps[0];\nconst targetClaim = claimsMap.get(topGap.related_claim_id) || {};\n\nconst claimSubject = getVal(targetClaim, 'SUBJECT', 3) || 'Career Achievement';\nconst claimPredicate = getVal(targetClaim, 'PREDICATE', 4) || '';\nconst claimObject = getVal(targetClaim, 'OBJECT', 5) || '';\n\nconst contextSubject = [\n  claimSubject,\n  claimPredicate,\n  claimObject\n].filter(Boolean).join(' ');\n\nreturn [{\n  json: {\n    has_open_gaps: true,\n    user_id: requestedUser,\n    gap_id: topGap.gap_id,\n    gap_type: topGap.gap_type,\n    priority: topGap.priority,\n    remaining_open_gaps: openGaps.length,\n    context: {\n      subject: contextSubject || topGap.scope,\n      related_claim_id: topGap.related_claim_id,\n      missing_dimension: topGap.missing_info,\n      scope: topGap.scope\n    },\n    technical_prompt: topGap.recommended_act ||\n      `Please clarify and quantify: ${topGap.missing_info}`\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [704, 112],
+      "id": "d83d6f1c-d5df-4888-8863-136e6fe12ba9",
+      "name": "Prioritize & Format Next Gap"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [944, 112],
+      "id": "6233994e-0531-4d1a-ba66-15ba396d134c",
+      "name": "Respond to Webhook: Return Gap Data"
+    }
+  ],
+  "connections": {
+    "Webhook: Fetch Next Gap": {
+      "main": [
+        [
+          {
+            "node": "Read GAPS Tab",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read CLAIMS Tab",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read GAPS Tab": {
+      "main": [
+        [
+          {
+            "node": "Wait for Sheet Reads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read CLAIMS Tab": {
+      "main": [
+        [
+          {
+            "node": "Wait for Sheet Reads",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Wait for Sheet Reads": {
+      "main": [
+        [
+          {
+            "node": "Prioritize & Format Next Gap",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prioritize & Format Next Gap": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook: Return Gap Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "staticData": null,
+  "pinData": {},
+  "triggerCount": 1,
+  "meta": null
+}

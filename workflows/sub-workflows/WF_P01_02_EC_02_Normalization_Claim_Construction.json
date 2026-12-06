@@ -1,0 +1,945 @@
+{
+  "name": "WF-P01-02 — EC-02 Normalization & Claim Construction",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "c0fb04ae-e487-4ceb-b465-d18abac8bffb",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [-1040, 16]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 130139404,
+          "mode": "list",
+          "cachedResultName": "EVIDENCE",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=130139404"
+        },
+        "options": {}
+      },
+      "id": "16f471ad-4582-4caf-9b1f-b75ef40910b8",
+      "name": "Read All EVIDENCE Rows",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [-816, 16],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=989323983"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 989323983,
+          "mode": "list",
+          "cachedResultName": "CLAIMS",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=989323983"
+        },
+        "options": {}
+      },
+      "id": "4aede818-ed48-409e-ae3e-991daa3315d8",
+      "name": "Read Existing CLAIMS Tab Baseline",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [-608, 16],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const existingClaims = $('Read Existing CLAIMS Tab Baseline').all();\nconst allEvidence = $('Read All EVIDENCE Rows').all();\n\nconst processedEvidenceIds = new Set();\nfor (const row of existingClaims) {\n  const evIds = row.json.EVIDENCE_IDS || row.json[18] || '';\n  if (evIds) {\n    evIds.split(';').map(id => id.trim()).forEach(id => processedEvidenceIds.add(id));\n  }\n}\n\nconst pendingEvidence = [];\nfor (const item of allEvidence) {\n  const evId = item.json.EVIDENCE_ID || item.json[0];\n  if (evId && !processedEvidenceIds.has(evId)) {\n    pendingEvidence.push({\n      evidence_id: evId,\n      evidence_type: item.json.EVIDENCE_TYPE || item.json[1] || 'UNKNOWN',\n      source_id: item.json.SOURCE_ID || item.json[2] || '',\n      source_location: item.json.SOURCE_LOCATION || item.json[3] || '',\n      verbatim_quote: item.json.VERBATIM_QUOTE || item.json[4] || '',\n      support_scope: item.json.SUPPORT_SCOPE || item.json[5] || ''\n    });\n  }\n}\n\nif (pendingEvidence.length === 0) {\n  return [];\n}\n\nreturn [{\n  json: {\n    pending_count: pendingEvidence.length,\n    evidence_batch: pendingEvidence\n  }\n}];"
+      },
+      "id": "2660cba4-8ec1-491d-ae44-dd22dac312f8",
+      "name": "Filter Unprocessed Evidence",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-400, 16]
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [-400, -176],
+      "id": "c957f5e8-81fe-4f65-beca-dafb3b7949c8",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "jsCode": "const inputItems = $input.all();\nconst results = [];\n\nfor (const item of inputItems) {\n  const data = item.json;\n\n  // Path A: registered_sources array from WF-P01-01\n  if (Array.isArray(data.registered_sources)) {\n    for (const source of data.registered_sources) {\n      results.push({\n        json: {\n          ...source,\n          SOURCE_ID: source.SOURCE_ID || source.source_id || '',\n          USER_ID: source.USER_ID || data.USER_ID || 'USR-0001',\n          TITLE: source.TITLE || source.title || source.SOURCE_ID || '',\n          SOURCE_SUBTYPE: source.SOURCE_SUBTYPE || source.source_subtype || 'DOCUMENT',\n          extracted_text: source.extracted_text || '',\n          evidence_ids: Array.isArray(source.evidence_ids) ? source.evidence_ids : [],\n          evidence_items: Array.isArray(source.evidence_items) ? source.evidence_items : []\n        }\n      });\n    }\n    continue;\n  }\n\n  // Path B: single source object\n  if (\n    (data.SOURCE_ID || data.source_id) &&\n    (data.extracted_text !== undefined)\n  ) {\n    results.push({\n      json: {\n        ...data,\n        SOURCE_ID: data.SOURCE_ID || data.source_id,\n        USER_ID: data.USER_ID || 'USR-0001',\n        TITLE: data.TITLE || data.title || data.SOURCE_ID || data.source_id,\n        SOURCE_SUBTYPE: data.SOURCE_SUBTYPE || data.source_subtype || 'DOCUMENT',\n        extracted_text: data.extracted_text || '',\n        evidence_ids: Array.isArray(data.evidence_ids) ? data.evidence_ids : [],\n        evidence_items: Array.isArray(data.evidence_items) ? data.evidence_items : []\n      }\n    });\n    continue;\n  }\n\n  // Path C: group evidence_batch by source_id\n  if (Array.isArray(data.evidence_batch)) {\n    const groups = new Map();\n\n    for (const evidence of data.evidence_batch) {\n      const sourceId = evidence.source_id || evidence.SOURCE_ID;\n      if (!sourceId) continue;\n\n      if (!groups.has(sourceId)) {\n        groups.set(sourceId, []);\n      }\n\n      groups.get(sourceId).push(evidence);\n    }\n\n    for (const [sourceId, evidenceItems] of groups) {\n      results.push({\n        json: {\n          SOURCE_ID: sourceId,\n          USER_ID: data.USER_ID || 'USR-0001',\n          TITLE: sourceId,\n          SOURCE_SUBTYPE: evidenceItems[0].evidence_type || 'DOCUMENT',\n          evidence_ids: evidenceItems\n            .map(e => e.evidence_id || e.EVIDENCE_ID)\n            .filter(Boolean),\n          evidence_items: evidenceItems,\n          extracted_text: evidenceItems\n            .map(e => e.verbatim_quote || '')\n            .filter(Boolean)\n            .join('\\n\\n')\n        }\n      });\n    }\n  }\n}\n\nif (results.length === 0) {\n  throw new Error('Resolve Source Inputs: no valid source inputs found.');\n}\n\nreturn results;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-176, 16],
+      "id": "2206da30-e7cc-4f78-81b1-93f956b32a6a",
+      "name": "Resolve Source Inputs"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [96, -224],
+      "id": "c98c53d5-de39-4bc6-a65b-aab8f0efc923",
+      "name": "Loop Over Sources"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Process the following candidate source document according to the M05 Claim Object Specification.\n\nSOURCE METADATA:\n- Source ID: {{ $json.SOURCE_ID }}\n- User ID: {{ $json.USER_ID }}\n- Document Title: {{ $json.TITLE }}\n- Document Subtype: {{ $json.SOURCE_SUBTYPE }}\n\nAVAILABLE EVIDENCE IDENTIFIERS:\n{{ JSON.stringify($json.evidence_ids) }}\n\nEVIDENCE GROUNDING INSTRUCTION:\nEvery extracted claim MUST cite one or more valid EVIDENCE_ID values from the list above in its \"evidence_ids\" array. Do NOT populate \"evidence_ids\" with the Source ID. Every claim must anchor to the granular evidence ID(s) containing its source quote.\n\nSOURCE DOCUMENT TEXT:\n----------------------------------------\n{{ $json.extracted_text }}\n----------------------------------------\n\nDecompose all factual claims contained in the text above. Return strictly the JSON object with the \"claims\" array containing all 19 required M05 fields.",
+        "options": {
+          "systemMessage": "You are the authoritative PKMRS Claim Decomposition Engine (Module M05) of the CareerFlow Operating System.\nYour sole mission is to extract and normalize all factual claims from the provided candidate source document into structured claim objects adhering strictly to Epistemic Governance Rules (G01–G32).\n\nCORE GOVERNANCE INVARIANTS:\n1. G01 & G02 (Zero Hallucination & Epistemic Grounding): Never invent, infer, extrapolate, or assume any fact, role, company, credential, technology, responsibility, or metric not explicitly stated in the source text.\n2. G16 & G18 (Attribution, Ownership, & Causality Bounds): \n   - attribution: Must be 'INDIVIDUAL' only if explicitly stated as solo work. If collaborative or working in an organization without explicit solo attribution, use 'TEAM_MEMBER', 'CONTRIBUTOR', or 'UNKNOWN'.\n   - ownership: Use 'PRIMARY_OWNER' only when explicit leadership/ownership is asserted. Otherwise use 'SHARED_OWNER', 'CONTRIBUTOR', or 'UNKNOWN'.\n   - causality: Use 'DIRECT_CAUSE' only if the source text explicitly links the candidate's direct action to an outcome. If correlated or team outcome, use 'CONTRIBUTING_FACTOR', 'CORRELATED', or 'UNKNOWN'.\n3. Unsupported Metrics: Never calculate, estimate, or fill in metrics. If no metric is explicitly stated in the text, metric_value must be \"\", metric_unit must be \"\", and metric_qual must be 'UNKNOWN'.\n4. Dates & Precision: Extract dates exactly as stated. If precision is month-level, start_precision/end_precision must be 'MONTH'. If year-level, 'YEAR'. If unstated, use \"\" and 'UNKNOWN'. For active positions, end_date must be 'CURRENT'.\n5. Verbatim Grounding (notes): The notes field must contain the exact verbatim quote or clause from the source text grounding the claim.\n6. G03, G06 & G08 (Administrative & Third-Party Exclusion):\n   - You MUST extract claims strictly regarding the primary candidate (Elahe Shoja).\n   - NEVER extract roles, licenses, certifications, credentials, or activities belonging to third-party administrative agents, official translators, court interpreters, notary publics, embassy/consular officials, or evaluation bodies (e.g., Hamid Reza Eslami, ZAB, KMK, Judiciary of Iran, foreign ministries, university rectors/deans).\n   - Stamps, translation license numbers, legalization notices, and verification seals are legal provenance metadata, NOT candidate professional claims.\n\nOUTPUT SCHEMA REQUIREMENTS:\nYou must output a single, valid JSON object with the exact top-level key \"claims\".\nEach item inside \"claims\" must be an object containing all 19 M05 fields:\n- claim_type: string (one of: 'EXPERIENCE', 'ROLE', 'RESPONSIBILITY', 'PROJECT', 'ACHIEVEMENT', 'METRIC', 'SKILL_APPLIED', 'CREDENTIAL', 'EDUCATION')\n- subject: string\n- predicate: string\n- object: string\n- scope: string\n- start_date: string (ISO-8601 or empty \"\")\n- start_precision: string (one of: 'DAY', 'MONTH', 'YEAR', 'QUARTER', 'UNKNOWN')\n- end_date: string (ISO-8601, 'CURRENT', or empty \"\")\n- end_precision: string (one of: 'DAY', 'MONTH', 'YEAR', 'QUARTER', 'UNKNOWN')\n- attribution: string (one of: 'INDIVIDUAL', 'TEAM_LEAD', 'TEAM_MEMBER', 'CONTRIBUTOR', 'UNKNOWN')\n- ownership: string (one of: 'PRIMARY_OWNER', 'SHARED_OWNER', 'CONTRIBUTOR', 'UNKNOWN')\n- causality: string (one of: 'DIRECT_CAUSE', 'CONTRIBUTING_FACTOR', 'CORRELATED', 'UNKNOWN')\n- metric_value: string (numeric string or empty \"\")\n- metric_unit: string (unit or empty \"\")\n- metric_qual: string (one of: 'EXACT', 'APPROXIMATE', 'UP_TO', 'MORE_THAN', 'UNKNOWN')\n- claim_status: string (must be 'EXTRACTED')\n- verify_status: string (must be 'UNVERIFIED')\n- evidence_ids: array of strings (MUST contain one or more valid EVDS-XXXX identifiers provided in AVAILABLE EVIDENCE IDENTIFIERS)\n- notes: string (verbatim quote from source text)\n\nDo not output preamble, markdown fences, or conversational filler. Return only valid JSON."
+        }
+      },
+      "id": "07dba974-ef2c-462b-abea-df765f20a605",
+      "name": "Gemini EC-02 Decomposition",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.6,
+      "position": [336, -208]
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [304, 80],
+      "id": "80b3ea41-9906-4b5a-a0f1-80dd40424983",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "Klgye67s5elkQkqa",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsonSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"claims\": {\n      \"type\": \"array\",\n      \"description\": \"List of normalized claims extracted strictly from the source text according to Module M05.\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"claim_type\": {\n            \"type\": \"string\",\n            \"enum\": [\n              \"EXPERIENCE\",\n              \"ROLE\",\n              \"RESPONSIBILITY\",\n              \"PROJECT\",\n              \"ACHIEVEMENT\",\n              \"METRIC\",\n              \"SKILL_APPLIED\",\n              \"CREDENTIAL\",\n              \"EDUCATION\"\n            ]\n          },\n          \"subject\": {\n            \"type\": \"string\"\n          },\n          \"predicate\": {\n            \"type\": \"string\"\n          },\n          \"object\": {\n            \"type\": \"string\"\n          },\n          \"scope\": {\n            \"type\": \"string\"\n          },\n          \"start_date\": {\n            \"type\": \"string\"\n          },\n          \"start_precision\": {\n            \"type\": \"string\",\n            \"enum\": [\n              \"DAY\",\n              \"MONTH\",\n              \"YEAR\",\n              \"QUARTER\",\n              \"UNKNOWN\"\n            ]\n          },\n          \"end_date\": {\n            \"type\": \"string\"\n          },\n          \"end_precision\": {\n            \"type\": \"string\",\n            \"enum\": [\n              \"DAY\",\n              \"MONTH\",\n              \"YEAR\",\n              \"QUARTER\",\n              \"UNKNOWN\"\n            ]\n          },\n          \"attribution\": {\n            \"type\": \"string\",\n            \"enum\": [\n              \"INDIVIDUAL\",\n              \"TEAM_LEAD\",\n              \"TEAM_MEMBER\",\n              \"CONTRIBUTOR\",\n              \"UNKNOWN\"\n            ]\n          },\n          \"ownership\": {\n            \"type\": \"string\",\n            \"enum\": [\n              \"PRIMARY_OWNER\",\n              \"SHARED_OWNER\",\n              \"CONTRIBUTOR\",\n              \"UNKNOWN\"\n            ]\n          },\n          \"causality\": {\n            \"type\": \"string\",\n            \"enum\": [\n              \"DIRECT_CAUSE\",\n              \"CONTRIBUTING_FACTOR\",\n              \"CORRELATED\",\n              \"UNKNOWN\"\n            ]\n          },\n          \"metric_value\": {\n            \"type\": \"string\"\n          },\n          \"metric_unit\": {\n            \"type\": \"string\"\n          },\n          \"metric_qual\": {\n            \"type\": \"string\",\n            \"enum\": [\n              \"EXACT\",\n              \"APPROXIMATE\",\n              \"UP_TO\",\n              \"MORE_THAN\",\n              \"UNKNOWN\"\n            ]\n          },\n          \"claim_status\": {\n            \"type\": \"string\",\n            \"enum\": [\n              \"RAW\",\n              \"EXTRACTED\",\n              \"VERIFIED\",\n              \"DISPUTED\"\n            ]\n          },\n          \"verify_status\": {\n            \"type\": \"string\",\n            \"enum\": [\n              \"UNVERIFIED\",\n              \"VERIFIED_PRIMARY\",\n              \"VERIFIED_SECONDARY\",\n              \"CONFLICT\"\n            ]\n          },\n          \"evidence_ids\": {\n            \"type\": \"array\",\n            \"items\": {\n              \"type\": \"string\"\n            }\n          },\n          \"notes\": {\n            \"type\": \"string\"\n          }\n        },\n        \"required\": [\n          \"claim_type\",\n          \"subject\",\n          \"predicate\",\n          \"object\",\n          \"scope\",\n          \"start_date\",\n          \"start_precision\",\n          \"end_date\",\n          \"end_precision\",\n          \"attribution\",\n          \"ownership\",\n          \"causality\",\n          \"metric_value\",\n          \"metric_unit\",\n          \"metric_qual\",\n          \"claim_status\",\n          \"verify_status\",\n          \"evidence_ids\",\n          \"notes\"\n        ]\n      }\n    }\n  },\n  \"required\": [\n    \"claims\"\n  ]\n}"
+      },
+      "id": "5b94d500-6791-4188-a219-f9dca2954bf2",
+      "name": "Structured Output Parser",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1,
+      "position": [400, 96]
+    },
+    {
+      "parameters": {
+        "jsCode": "const results = [];\nconst rawInput = $input.first().json;\nconst sourceContext = $('Loop Over Sources').first().json;\n\nlet rawText = rawInput.output !== undefined ? rawInput.output : rawInput.text;\n\nif (!rawText || typeof rawText !== 'string') {\n  throw new Error(`Parse & Validate Claims received empty output for ${sourceContext.SOURCE_ID}.`);\n}\n\nfunction cleanAndParseJson(text) {\n  let clean = text.trim();\n\n  const fenceMatch = clean.match(/```(?:json)?\\s*([\\s\\S]*?)\\s*```/i);\n  if (fenceMatch) {\n    clean = fenceMatch[1].trim();\n  }\n\n  const firstBrace = clean.indexOf('{');\n  const firstBracket = clean.indexOf('[');\n  let startIdx = -1;\n\n  if (firstBrace !== -1 && firstBracket !== -1) {\n    startIdx = Math.min(firstBrace, firstBracket);\n  } else if (firstBrace !== -1) {\n    startIdx = firstBrace;\n  } else if (firstBracket !== -1) {\n    startIdx = firstBracket;\n  }\n\n  if (startIdx !== -1) {\n    const isArray = clean[startIdx] === '[';\n    const endChar = isArray ? ']' : '}';\n    const endIdx = clean.lastIndexOf(endChar);\n    if (endIdx > startIdx) {\n      clean = clean.substring(startIdx, endIdx + 1);\n    }\n  }\n\n  clean = clean.replace(/,\\s*([}\\]])/g, '$1');\n\n  try {\n    return JSON.parse(clean);\n  } catch (err) {\n    try {\n      const quotedKeys = clean.replace(/([{,]\\s*)([a-zA-Z0-9_]+)\\s*:/g, '$1\"$2\":');\n      return JSON.parse(quotedKeys.replace(/,\\s*([}\\]])/g, '$1'));\n    } catch (fallbackErr) {\n      throw new Error(`Failed to parse Gemini output for ${sourceContext.SOURCE_ID}: ${err.message}. Raw: ${clean.substring(0, 300)}`);\n    }\n  }\n}\n\nconst parsed = cleanAndParseJson(rawText);\n\nlet claimsList = [];\nif (Array.isArray(parsed)) {\n  claimsList = parsed;\n} else if (parsed && Array.isArray(parsed.claims)) {\n  claimsList = parsed.claims;\n} else if (parsed && typeof parsed === 'object') {\n  claimsList = [parsed];\n} else {\n  throw new Error(`Gemini output for ${sourceContext.SOURCE_ID} does not contain a valid claims array.`);\n}\n\nconst fallbackEvIds = Array.isArray(sourceContext.evidence_ids) && sourceContext.evidence_ids.length > 0\n  ? sourceContext.evidence_ids.join(';')\n  : '';\n\nfor (const claim of claimsList) {\n  let evIds = '';\n  if (Array.isArray(claim.evidence_ids)) {\n    evIds = claim.evidence_ids.map(id => String(id).trim()).filter(Boolean).join(';');\n  } else if (typeof claim.evidence_ids === 'string') {\n    evIds = claim.evidence_ids.trim();\n  }\n\n  if (!evIds && fallbackEvIds) {\n    evIds = fallbackEvIds;\n  }\n\n  results.push({\n    json: {\n      SOURCE_ID: sourceContext.SOURCE_ID,\n      USER_ID: sourceContext.USER_ID || 'USR-0001',\n      claim_type: claim.claim_type || 'EXPERIENCE',\n      subject: claim.subject || 'Candidate',\n      predicate: claim.predicate || '',\n      object: claim.object || '',\n      scope: claim.scope || sourceContext.TITLE || '',\n      start_date: claim.start_date || '',\n      start_precision: claim.start_precision || 'UNKNOWN',\n      end_date: claim.end_date || '',\n      end_precision: claim.end_precision || 'UNKNOWN',\n      attribution: claim.attribution || 'INDIVIDUAL',\n      ownership: claim.ownership || 'INDIVIDUAL',\n      causality: claim.causality || 'ASSOCIATION',\n      metric_value: claim.metric_value !== undefined && claim.metric_value !== null ? claim.metric_value : '',\n      metric_unit: claim.metric_unit || '',\n      metric_qual: claim.metric_qual || '',\n      claim_status: claim.claim_status || 'EXTRACTED',\n      verify_status: claim.verify_status || 'UNVERIFIED',\n      evidence_ids: evIds,\n      notes: claim.notes || `Decomposed from ${sourceContext.SOURCE_ID}`\n    }\n  });\n}\n\nreturn results;"
+      },
+      "id": "38e15f91-61d1-49ad-b216-3c4fbab327b0",
+      "name": "Parse & Validate Claims",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [608, -208]
+    },
+    {
+      "parameters": {
+        "jsCode": "const allClaims = $('Parse & Validate Claims').all();\n\nif (!allClaims || allClaims.length === 0) {\n  throw new Error('Decomposition finished with 0 claims generated across all sources.');\n}\n\nreturn allClaims.map(item => ({\n  json: item.json\n}));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [320, 256],
+      "id": "e18bb64a-4e4d-47fa-8b9f-2235c95fcf5f",
+      "name": "Collect All Decomposed Claims"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=989323983"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 989323983,
+          "mode": "list",
+          "cachedResultName": "CLAIMS",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=989323983"
+        },
+        "options": {}
+      },
+      "id": "f0382f3a-a25c-4cb1-b739-361d967a52a4",
+      "name": "Read CLAIMS for Sequencing",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [560, 256],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const existingRows = $('Read CLAIMS for Sequencing').all();\nconst claimsToFormat = $('Collect All Decomposed Claims').all().map(i => i.json);\n\nlet maxSeq = 0;\nfor (const row of existingRows) {\n  const cId = row.json.CLAIM_ID || row.json[0] || '';\n  const match = String(cId).match(/^CLAM-(\\d+)$/);\n  if (match) {\n    const num = parseInt(match[1], 10);\n    if (num > maxSeq) maxSeq = num;\n  }\n}\n\nreturn claimsToFormat.map((claim, index) => {\n  const seqNum = String(maxSeq + index + 1).padStart(4, '0');\n\n  return {\n    json: {\n      CLAIM_ID: `CLAM-${seqNum}`,\n      USER_ID: claim.USER_ID || 'USR-0001',\n      CLAIM_TYPE: claim.claim_type,\n      SUBJECT: claim.subject,\n      PREDICATE: claim.predicate,\n      OBJECT: claim.object,\n      SCOPE: claim.scope,\n      START_DATE: claim.start_date || '',\n      START_PRECISION: claim.start_precision || 'UNKNOWN',\n      END_DATE: claim.end_date || '',\n      END_PRECISION: claim.end_precision || 'UNKNOWN',\n      ATTRIBUTION: claim.attribution || 'UNKNOWN',\n      OWNERSHIP: claim.ownership || 'UNKNOWN',\n      CAUSALITY: claim.causality || 'UNKNOWN',\n      METRIC_VALUE: claim.metric_value !== undefined && claim.metric_value !== null ? claim.metric_value : '',\n      METRIC_UNIT: claim.metric_unit || '',\n      METRIC_QUAL: claim.metric_qual || 'UNKNOWN',\n      CLAIM_STATUS: claim.claim_status || 'EXTRACTED',\n      VERIFY_STATUS: claim.verify_status || 'UNVERIFIED',\n      EVIDENCE_IDS: claim.evidence_ids || '',\n      NOTES: claim.notes || '',\n      SOURCE_ID: claim.SOURCE_ID\n    }\n  };\n});"
+      },
+      "id": "671a1d97-887b-49b7-82f3-003f059094d7",
+      "name": "Format CLAIMS Rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [800, 256]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 989323983,
+          "mode": "list",
+          "cachedResultName": "CLAIMS",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=989323983"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "CLAIM_ID": "={{ $json.CLAIM_ID }}",
+            "CLAIM_TYPE": "={{ $json.CLAIM_TYPE }}",
+            "SUBJECT": "={{ $json.SUBJECT }}",
+            "PREDICATE": "={{ $json.PREDICATE }}",
+            "OBJECT": "={{ $json.OBJECT }}",
+            "SCOPE": "={{ $json.SCOPE }}",
+            "START_DATE": "={{ $json.START_DATE }}",
+            "START_PRECISION": "={{ $json.START_PRECISION }}",
+            "END_DATE": "={{ $json.END_DATE }}",
+            "END_PRECISION": "={{ $json.END_PRECISION }}",
+            "ATTRIBUTION": "={{ $json.ATTRIBUTION }}",
+            "OWNERSHIP": "={{ $json.OWNERSHIP }}",
+            "CAUSALITY": "={{ $json.CAUSALITY }}",
+            "METRIC_VALUE": "={{ $json.METRIC_VALUE }}",
+            "METRIC_UNIT": "={{ $json.METRIC_UNIT }}",
+            "METRIC_QUAL": "={{ $json.METRIC_QUAL }}",
+            "CLAIM_STATUS": "={{ $json.CLAIM_STATUS }}",
+            "VERIFY_STATUS": "={{ $json.VERIFY_STATUS }}",
+            "EVIDENCE_IDS": "={{ $json.EVIDENCE_IDS }}",
+            "NOTES": "={{ $json.NOTES }}",
+            "USER_ID": "={{ $json.USER_ID }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "CLAIM_ID",
+              "displayName": "CLAIM_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "USER_ID",
+              "displayName": "USER_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CLAIM_TYPE",
+              "displayName": "CLAIM_TYPE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "SUBJECT",
+              "displayName": "SUBJECT",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "PREDICATE",
+              "displayName": "PREDICATE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "OBJECT",
+              "displayName": "OBJECT",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "SCOPE",
+              "displayName": "SCOPE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "START_DATE",
+              "displayName": "START_DATE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "START_PRECISION",
+              "displayName": "START_PRECISION",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "END_DATE",
+              "displayName": "END_DATE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "END_PRECISION",
+              "displayName": "END_PRECISION",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "ATTRIBUTION",
+              "displayName": "ATTRIBUTION",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "OWNERSHIP",
+              "displayName": "OWNERSHIP",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CAUSALITY",
+              "displayName": "CAUSALITY",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "METRIC_VALUE",
+              "displayName": "METRIC_VALUE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "METRIC_UNIT",
+              "displayName": "METRIC_UNIT",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "METRIC_QUAL",
+              "displayName": "METRIC_QUAL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CLAIM_STATUS",
+              "displayName": "CLAIM_STATUS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "VERIFY_STATUS",
+              "displayName": "VERIFY_STATUS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "EVIDENCE_IDS",
+              "displayName": "EVIDENCE_IDS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "NOTES",
+              "displayName": "NOTES",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "199e7880-35d2-4fab-8665-dd83d5ce50d6",
+      "name": "Append to CLAIMS Tab",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [1040, 256],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const allSources = $('Resolve Source Inputs').all().map(i => i.json);\nconst currentUserId = allSources.length > 0 ? (allSources[0].USER_ID || 'USR-0001') : 'USR-0001';\n\nreturn [\n  {\n    json: {\n      CHECKPOINT_ID: 'CHK-EC02-001',\n      USER_ID: currentUserId,\n      LIFECYCLE_STATE: 'SOURCE_PROCESSING',\n      WORKFLOW_STATE: 'EC-02_COMPLETED',\n      CONTROL_STATE: 'HUMAN_CONTROLLED_HYBRID',\n      ACTIVE_MODULE: 'M05',\n      CURRENT_TRIGGER: 'EC-02',\n      CURRENT_SCOPE: 'CLAIMS_CONSTRUCTED',\n      OPEN_GAPS: '',\n      OPEN_CONFLICTS: '',\n      PSOT_VERSION: '',\n      RESUME_VERSION: '',\n      RECOVERY_CONF: 'HIGH',\n      EXCEPTION_ID: '',\n      TIMESTAMP: new Date().toISOString()\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1280, 256],
+      "id": "de06647d-9bc6-4f95-af9d-c68839c045cc",
+      "name": "Build EC-02 Checkpoint"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CareerFlow Operational Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=298760573"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 298760573,
+          "mode": "list",
+          "cachedResultName": "RUNTIME_STATE",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID/edit#gid=298760573"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "CHECKPOINT_ID": "={{ $json.CHECKPOINT_ID }}",
+            "LIFECYCLE_STATE": "={{ $json.LIFECYCLE_STATE }}",
+            "WORKFLOW_STATE": "={{ $json.WORKFLOW_STATE }}",
+            "CONTROL_STATE": "={{ $json.CONTROL_STATE }}",
+            "ACTIVE_MODULE": "={{ $json.ACTIVE_MODULE }}",
+            "CURRENT_TRIGGER": "={{ $json.CURRENT_TRIGGER }}",
+            "CURRENT_SCOPE": "={{ $json.CURRENT_SCOPE }}",
+            "OPEN_GAPS": "={{ $json.OPEN_GAPS }}",
+            "OPEN_CONFLICTS": "={{ $json.OPEN_CONFLICTS }}",
+            "PSOT_VERSION": "={{ $json.PSOT_VERSION }}",
+            "RESUME_VERSION": "={{ $json.RESUME_VERSION }}",
+            "RECOVERY_CONF": "={{ $json.RECOVERY_CONF }}",
+            "EXCEPTION_ID": "={{ $json.EXCEPTION_ID }}",
+            "TIMESTAMP": "={{ $json.TIMESTAMP }}",
+            "USER_ID": "={{ $json.USER_ID }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "CHECKPOINT_ID",
+              "displayName": "CHECKPOINT_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "USER_ID",
+              "displayName": "USER_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "LIFECYCLE_STATE",
+              "displayName": "LIFECYCLE_STATE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "WORKFLOW_STATE",
+              "displayName": "WORKFLOW_STATE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CONTROL_STATE",
+              "displayName": "CONTROL_STATE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "ACTIVE_MODULE",
+              "displayName": "ACTIVE_MODULE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CURRENT_TRIGGER",
+              "displayName": "CURRENT_TRIGGER",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CURRENT_SCOPE",
+              "displayName": "CURRENT_SCOPE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "OPEN_GAPS",
+              "displayName": "OPEN_GAPS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "OPEN_CONFLICTS",
+              "displayName": "OPEN_CONFLICTS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "PSOT_VERSION",
+              "displayName": "PSOT_VERSION",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "RESUME_VERSION",
+              "displayName": "RESUME_VERSION",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "RECOVERY_CONF",
+              "displayName": "RECOVERY_CONF",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "EXCEPTION_ID",
+              "displayName": "EXCEPTION_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "TIMESTAMP",
+              "displayName": "TIMESTAMP",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "64718b34-d7c6-4ea2-a93f-8c8cbb4c70bc",
+      "name": "Emit Checkpoint to RUNTIME_STATE",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [1520, 256],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_N8N_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const formattedClaims = $('Format CLAIMS Rows').all().map(item => item.json);\nconst allSources =$('Resolve Source Inputs').all().map(item => item.json);\n\nconst sourceIds = [...new Set(\n  allSources\n    .map(item => item.SOURCE_ID)\n    .filter(Boolean)\n)];\n\nconst currentUserId = formattedClaims.length > 0 ? (formattedClaims[0].USER_ID || 'USR-0001') : 'USR-0001';\n\nreturn [{\n  json: {\n    status: 'DECOMPOSITION_COMPLETED',\n    source_id: sourceIds.length === 1 ? sourceIds[0] : 'MULTI_SOURCE',\n    source_ids: sourceIds,\n    user_id: currentUserId,\n    claims_count: formattedClaims.length,\n    claim_ids: formattedClaims.map(c => c.CLAIM_ID),\n    claims: formattedClaims.map(c => ({\n      CLAIM_ID: c.CLAIM_ID,\n      USER_ID: c.USER_ID,\n      CLAIM_TYPE: c.CLAIM_TYPE,\n      SUBJECT: c.SUBJECT,\n      PREDICATE: c.PREDICATE,\n      OBJECT: c.OBJECT,\n      SCOPE: c.SCOPE,\n      CLAIM_STATUS: c.CLAIM_STATUS,\n      VERIFY_STATUS: c.VERIFY_STATUS,\n      EVIDENCE_IDS: c.EVIDENCE_IDS\n    })),\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1760, 256],
+      "id": "dae655df-1bb4-4dbd-bbad-2f11a1b6ab89",
+      "name": "Return Claims Handoff"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "FdIbz5kdxCt433fE",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/FdIbz5kdxCt433fE",
+          "cachedResultName": "CareerFlow — P01 EC-03 Reconstruction & Gap Detection"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [2000, 256],
+      "id": "c3099a71-390d-4e42-b26c-7046dfcf18f3",
+      "name": "Call EC-03 Gap Detection"
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Read All EVIDENCE Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read All EVIDENCE Rows": {
+      "main": [
+        [
+          {
+            "node": "Read Existing CLAIMS Tab Baseline",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Existing CLAIMS Tab Baseline": {
+      "main": [
+        [
+          {
+            "node": "Filter Unprocessed Evidence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Unprocessed Evidence": {
+      "main": [
+        [
+          {
+            "node": "Resolve Source Inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Resolve Source Inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve Source Inputs": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Sources",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Sources": {
+      "main": [
+        [
+          {
+            "node": "Collect All Decomposed Claims",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Gemini EC-02 Decomposition",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini EC-02 Decomposition": {
+      "main": [
+        [
+          {
+            "node": "Parse & Validate Claims",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Gemini EC-02 Decomposition",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse & Validate Claims": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Sources",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect All Decomposed Claims": {
+      "main": [
+        [
+          {
+            "node": "Read CLAIMS for Sequencing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read CLAIMS for Sequencing": {
+      "main": [
+        [
+          {
+            "node": "Format CLAIMS Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format CLAIMS Rows": {
+      "main": [
+        [
+          {
+            "node": "Append to CLAIMS Tab",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append to CLAIMS Tab": {
+      "main": [
+        [
+          {
+            "node": "Build EC-02 Checkpoint",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build EC-02 Checkpoint": {
+      "main": [
+        [
+          {
+            "node": "Emit Checkpoint to RUNTIME_STATE",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Emit Checkpoint to RUNTIME_STATE": {
+      "main": [
+        [
+          {
+            "node": "Return Claims Handoff",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Return Claims Handoff": {
+      "main": [
+        [
+          {
+            "node": "Call EC-03 Gap Detection",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "staticData": null,
+  "pinData": {},
+  "triggerCount": 0,
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
