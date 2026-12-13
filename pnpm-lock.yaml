@@ -85,6 +85,25 @@ importers:
         specifier: ^5.6.3
         version: 5.9.3
 
+  packages/orchestrator:
+    dependencies:
+      '@careerflow/ai-gateway':
+        specifier: workspace:*
+        version: link:../ai-gateway
+      '@careerflow/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@careerflow/db':
+        specifier: workspace:*
+        version: link:../db
+      zod:
+        specifier: ^3.23.8
+        version: 3.25.76
+    devDependencies:
+      typescript:
+        specifier: ^5.6.3
+        version: 5.9.3
+
 packages:
 
   '@babel/code-frame@7.29.7':

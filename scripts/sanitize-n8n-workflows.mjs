@@ -47,26 +47,33 @@ const STRING_REPLACEMENTS = [
   },
 ];
 
-function sanitizeNodeObject(obj) {
+function sanitizeNodeObject(obj, state = { mutated: false }) {
   if (Array.isArray(obj)) {
-    return obj.map(sanitizeNodeObject);
+    return obj.map((item) => sanitizeNodeObject(item, state));
   }
   if (obj && typeof obj === 'object') {
     const cleaned = {};
     for (const [key, value] of Object.entries(obj)) {
-      if (key === 'webhookId' && typeof value === 'string') {
+      if (
+        key === 'webhookId' &&
+        typeof value === 'string' &&
+        value !== 'REPLACE_WITH_N8N_WEBHOOK_ID'
+      ) {
+        state.mutated = true;
         cleaned[key] = 'REPLACE_WITH_N8N_WEBHOOK_ID';
       } else if (
         key === 'cachedResultUrl' &&
         typeof value === 'string' &&
-        value.includes('docs.google.com/spreadsheets/d/')
+        value.includes('docs.google.com/spreadsheets/d/') &&
+        !value.includes('REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID')
       ) {
+        state.mutated = true;
         cleaned[key] = value.replace(
           /docs\.google\.com\/spreadsheets\/d\/[^/]+/,
           'docs.google.com/spreadsheets/d/REPLACE_WITH_GOOGLE_OPERATIONAL_SHEET_ID',
         );
       } else {
-        cleaned[key] = sanitizeNodeObject(value);
+        cleaned[key] = sanitizeNodeObject(value, state);
       }
     }
     return cleaned;
@@ -91,7 +98,7 @@ function collectJsonFiles(dir) {
 
 const jsonFiles = collectJsonFiles(WORKFLOWS_DIR);
 const checkOnly = process.argv.includes('--check');
-let modifiedCount = 0;
+let flaggedCount = 0;
 
 for (const filePath of jsonFiles) {
   const original = fs.readFileSync(filePath, 'utf8');
@@ -101,26 +108,27 @@ for (const filePath of jsonFiles) {
     sanitized = sanitized.replace(rule.pattern, rule.replacement);
   }
 
-  const parsed = sanitizeNodeObject(JSON.parse(sanitized));
-  const formatted = JSON.stringify(parsed, null, 2) + '\n';
+  const state = { mutated: sanitized !== original };
+  const parsed = sanitizeNodeObject(JSON.parse(sanitized), state);
 
-  if (formatted !== original) {
-    modifiedCount++;
+  if (state.mutated) {
+    flaggedCount++;
     if (checkOnly) {
       console.error(
-        `[FAIL] Unsanitized or unformatted workflow JSON: ${path.relative(process.cwd(), filePath)}`,
+        `[FAIL] Unsanitized workflow JSON: ${path.relative(process.cwd(), filePath)}`,
       );
     } else {
+      const formatted = JSON.stringify(parsed, null, 2) + '\n';
       fs.writeFileSync(filePath, formatted, 'utf8');
       console.log(`[SANITIZED] ${path.relative(process.cwd(), filePath)}`);
     }
   }
 }
 
-if (checkOnly && modifiedCount > 0) {
+if (checkOnly && flaggedCount > 0) {
   process.exit(1);
 }
 
 console.log(
-  `Workflow check complete: ${jsonFiles.length} file(s) scanned, ${modifiedCount} file(s) ${checkOnly ? 'flagged' : 'updated'}.`,
+  `Workflow check complete: ${jsonFiles.length} file(s) scanned, ${flaggedCount} file(s) ${checkOnly ? 'flagged' : 'updated'}.`,
 );

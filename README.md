@@ -11,23 +11,31 @@ The system architecture and specifications are formally frozen and structured ar
 - **Backend & Database:** Supabase (PostgreSQL with Row-Level Security, relational audit ledgers, and typed persistence adapters).
 - **Workflow Orchestration:** n8n (deterministic execution contracts `EC-01`–`EC-08` and HITL checkpoints).
 - **AI Layer (`ADR-0001`):** Provider-agnostic gateway and capability-based routing across independent AI providers (Gemini, Anthropic Claude, OpenAI) with strict schema validation.
-- **Web UI (`ADR-0002`):** React and TypeScript powered by **FlowForge** (`flowforge-engine`), integrated after core backend foundations are complete.
+- **Web UI (`ADR-0002`):** React and TypeScript powered by **FlowForge** (`flowforge-engine`), integrated in Phase 2 on top of the validated backend foundations.
 
 ## Implementation Status
 
-The codebase has completed **Milestone 1.6 (Supabase Persistence Layer & RLS Hardening)** and is ready for **Milestone 1.7 (Headless End-to-End Orchestration Validation)**. Web UI feature development (`apps/web` via FlowForge) remains intentionally deferred to Phase 2.
+**Phase 1 (Core Foundations — Milestones 1.1 through 1.7) is complete and verified.** The repository is now ready for **Phase 2 (Web UI Integration via FlowForge in `apps/web`)**.
 
-| Component                                                                                  | Status                 |
-| ------------------------------------------------------------------------------------------ | ---------------------- |
-| Monorepo & Workspace Setup (Milestone 1.1)                                                 | Completed              |
-| Baseline Specs, AI Kernel & Routing Policy (Milestone 1.2A)                                | Completed              |
-| Contracts Package (`@careerflow/contracts`, Milestone 1.2B)                                | Completed              |
-| Supabase Schema & Seed (`supabase/`, Milestone 1.3)                                        | Completed              |
-| Workflow Orchestration (`workflows/`, Milestone 1.4)                                       | Completed              |
-| Architecture Alignment (`ADR-0002`) & AI Gateway (`@careerflow/ai-gateway`, Milestone 1.5) | Completed              |
-| Supabase Persistence & RLS Hardening (`@careerflow/db`, Milestone 1.6)                     | Completed              |
-| Headless E2E Orchestration Validation (Milestone 1.7)                                      | Next Up                |
-| Web UI via FlowForge (`apps/web`, Phase 2)                                                 | Deferred (Shell Ready) |
+| Component                                                                                  | Status                |
+| ------------------------------------------------------------------------------------------ | --------------------- |
+| Monorepo & Workspace Setup (Milestone 1.1)                                                 | Completed             |
+| Baseline Specs, AI Kernel & Routing Policy (Milestone 1.2A)                                | Completed             |
+| Contracts Package (`@careerflow/contracts`, Milestone 1.2B)                                | Completed             |
+| Supabase Schema & Seed (`supabase/`, Milestone 1.3)                                        | Completed             |
+| Workflow Orchestration (`workflows/`, Milestone 1.4)                                       | Completed             |
+| Architecture Alignment (`ADR-0002`) & AI Gateway (`@careerflow/ai-gateway`, Milestone 1.5) | Completed             |
+| Supabase Persistence & RLS Hardening (`@careerflow/db`, Milestone 1.6)                     | Completed             |
+| Headless E2E Orchestration Validation (`@careerflow/orchestrator`, Milestone 1.7)          | Completed             |
+| Web UI via FlowForge (`apps/web`, Phase 2)                                                 | Next Up (Shell Ready) |
+
+## Verification Suite
+
+Run the full Phase 1 verification suite (workflow sanitization check, Prettier formatting, strict TypeScript typecheck, workspace build, and headless end-to-end P01 pipeline verification):
+
+```bash
+pnpm verify:phase1
+```
 
 ## Technology Stack
 
@@ -42,11 +50,12 @@ The codebase has completed **Milestone 1.6 (Supabase Persistence Layer & RLS Har
 ```text
 careerflow/
 ├── apps/
-│   └── web/                # Minimal React + TS shell (FlowForge UI deferred to Phase 2)
+│   └── web/                # Minimal React + TS shell (FlowForge UI integration in Phase 2)
 ├── packages/
 │   ├── contracts/          # Authoritative Zod schemas, entities & AI gateway contracts
 │   ├── ai-gateway/         # Provider-agnostic AI router & adapters (Gemini, Claude, OpenAI)
-│   └── db/                 # Contract-validated Supabase client, mappers & repositories
+│   ├── db/                 # Contract-validated Supabase client, mappers & repositories
+│   └── orchestrator/       # Headless P01 lifecycle runner & in-memory verification store
 ├── docs/
 │   ├── 00-architecture/    # Frozen V1 baseline specs
 │   ├── 01-processes/       # State transition & HITL matrices
@@ -58,7 +67,7 @@ careerflow/
 ├── ai/
 │   ├── kernels/            # Provider-neutral instruction kernels
 │   └── prompts/            # Stage prompt templates
-├── scripts/                # Repository maintenance & sanitization utilities
+├── scripts/                # Workflow sanitizer & Phase 1 E2E verification scripts
 └── supabase/               # PostgreSQL migrations, RLS policies & seed data
 ```
 
