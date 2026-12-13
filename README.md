@@ -8,14 +8,14 @@ CareerFlow is a structured, AI-powered career intelligence platform designed to 
 
 The system architecture and specifications are formally frozen and structured around four core pillars:
 
-- **Backend & Database:** Supabase (PostgreSQL with Row-Level Security, relational audit ledgers, and partitioned storage).
+- **Backend & Database:** Supabase (PostgreSQL with Row-Level Security, relational audit ledgers, and typed persistence adapters).
 - **Workflow Orchestration:** n8n (deterministic execution contracts `EC-01`–`EC-08` and HITL checkpoints).
 - **AI Layer (`ADR-0001`):** Provider-agnostic gateway and capability-based routing across independent AI providers (Gemini, Anthropic Claude, OpenAI) with strict schema validation.
 - **Web UI (`ADR-0002`):** React and TypeScript powered by **FlowForge** (`flowforge-engine`), integrated after core backend foundations are complete.
 
 ## Implementation Status
 
-The codebase has completed **Milestone 1.5 (Architecture Alignment & Provider-Agnostic AI Gateway)** and is ready for **Milestone 1.6 (Supabase Persistence & RLS Hardening)**. Web UI feature development (`apps/web` via FlowForge) remains intentionally deferred to Phase 2.
+The codebase has completed **Milestone 1.6 (Supabase Persistence Layer & RLS Hardening)** and is ready for **Milestone 1.7 (Headless End-to-End Orchestration Validation)**. Web UI feature development (`apps/web` via FlowForge) remains intentionally deferred to Phase 2.
 
 | Component                                                                                  | Status                 |
 | ------------------------------------------------------------------------------------------ | ---------------------- |
@@ -25,8 +25,8 @@ The codebase has completed **Milestone 1.5 (Architecture Alignment & Provider-Ag
 | Supabase Schema & Seed (`supabase/`, Milestone 1.3)                                        | Completed              |
 | Workflow Orchestration (`workflows/`, Milestone 1.4)                                       | Completed              |
 | Architecture Alignment (`ADR-0002`) & AI Gateway (`@careerflow/ai-gateway`, Milestone 1.5) | Completed              |
-| Supabase Persistence & RLS Hardening (Milestone 1.6)                                       | Next Up                |
-| Headless E2E Orchestration Validation (Milestone 1.7)                                      | Planned                |
+| Supabase Persistence & RLS Hardening (`@careerflow/db`, Milestone 1.6)                     | Completed              |
+| Headless E2E Orchestration Validation (Milestone 1.7)                                      | Next Up                |
 | Web UI via FlowForge (`apps/web`, Phase 2)                                                 | Deferred (Shell Ready) |
 
 ## Technology Stack
@@ -45,7 +45,8 @@ careerflow/
 │   └── web/                # Minimal React + TS shell (FlowForge UI deferred to Phase 2)
 ├── packages/
 │   ├── contracts/          # Authoritative Zod schemas, entities & AI gateway contracts
-│   └── ai-gateway/         # Provider-agnostic AI router & adapters (Gemini, Claude, OpenAI)
+│   ├── ai-gateway/         # Provider-agnostic AI router & adapters (Gemini, Claude, OpenAI)
+│   └── db/                 # Contract-validated Supabase client, mappers & repositories
 ├── docs/
 │   ├── 00-architecture/    # Frozen V1 baseline specs
 │   ├── 01-processes/       # State transition & HITL matrices
@@ -58,7 +59,7 @@ careerflow/
 │   ├── kernels/            # Provider-neutral instruction kernels
 │   └── prompts/            # Stage prompt templates
 ├── scripts/                # Repository maintenance & sanitization utilities
-└── supabase/               # PostgreSQL migrations & idempotent seed data
+└── supabase/               # PostgreSQL migrations, RLS policies & seed data
 ```
 
 ## Development Principles
